@@ -1,0 +1,6 @@
+<div #container class="preview-container">
+  @if (unavailable()) {
+    <p class="preview-fallback" role="status">3D preview is unavailable in this browser.</p>
+  }
+  <canvas #canvas class="preview-canvas" aria-label="3D window preview"></canvas>
+</div>

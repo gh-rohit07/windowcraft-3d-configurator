@@ -1,0 +1,411 @@
+/* WindowCraft 3D Configurator — component styles.
+   Loaded through the component's styleUrl and scoped by Angular's default
+   emulated view encapsulation, so every selector here matches only elements
+   in app.html. The .configurator prefix is kept for readability and to make
+   the rules safe if encapsulation is ever disabled or the CSS is globalised. */
+
+.configurator {
+  --ink: #14181f;
+  --ink-soft: #5a6472;
+  --line: #dfe4ec;
+  --surface: #ffffff;
+  --canvas: #eef1f6;
+  --accent: #2f6fed;
+  --radius: 16px;
+
+  box-sizing: border-box;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 40px);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+}
+
+.configurator *,
+.configurator *::before,
+.configurator *::after {
+  box-sizing: inherit;
+}
+
+/* ---------- Header ---------- */
+
+.masthead {
+  margin-bottom: clamp(16px, 2.5vw, 28px);
+}
+
+.masthead__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.masthead__mark {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  width: 42px;
+  height: 42px;
+  padding: 8px;
+  border-radius: 11px;
+  background: var(--ink);
+}
+
+.masthead__mark span {
+  display: block;
+  border-radius: 2px;
+  background: #d8e7f8;
+}
+
+.masthead__mark span:last-child {
+  background: #f0c987;
+}
+
+.masthead__name {
+  margin: 0;
+  font-size: clamp(1.4rem, 2.4vw, 1.8rem);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.masthead__tagline {
+  margin: 4px 0 0;
+  max-width: 62ch;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- Layout ---------- */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: clamp(16px, 2.2vw, 24px);
+  align-items: start;
+}
+
+.stage-column {
+  display: grid;
+  gap: clamp(16px, 2.2vw, 24px);
+}
+
+@media (max-width: 880px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Configuration panel ---------- */
+
+.panel {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: clamp(16px, 2vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(20, 24, 31, 0.06);
+}
+
+.panel__heading {
+  display: grid;
+  gap: 2px;
+}
+
+.panel__title {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: -0.01em;
+}
+
+.panel__subtitle {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.field__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.field__unit {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.field__input,
+.field__select {
+  width: 100%;
+  padding: 11px 12px;
+  font: inherit;
+  color: inherit;
+  background: #fbfcfe;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.field__input:hover,
+.field__select:hover {
+  border-color: #c3ccdb;
+}
+
+.field__input:focus,
+.field__input:focus-visible,
+.field__select:focus,
+.field__select:focus-visible {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.22);
+}
+
+.field__hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- Preview ---------- */
+
+.preview {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: clamp(16px, 2vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(20, 24, 31, 0.06);
+}
+
+.preview--three {
+  gap: 12px;
+}
+
+.preview__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.preview__stage {
+  display: grid;
+  place-items: center;
+  height: clamp(240px, 40vw, 360px);
+  padding: 18px;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 50% 30%, #f8fafd 0%, #e5eaf2 78%);
+}
+
+/* The frame: a real window silhouette drawn with boxes and shadows. */
+.window {
+  --frame: #3b4148;
+  --frame-edge: rgba(0, 0, 0, 0.38);
+  --glass: linear-gradient(160deg, #d3e9f4, #f0f8fc 52%, #c6e0ee);
+
+  position: relative;
+  display: flex;
+  gap: 8px;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  padding: 12px;
+  background: var(--frame);
+  border-radius: 6px;
+  box-shadow:
+    0 16px 30px rgba(20, 24, 31, 0.24),
+    inset 0 0 0 1px var(--frame-edge);
+  transition: background-color 0.2s ease;
+}
+
+.sash {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  padding: 9px;
+  background: var(--frame);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--frame-edge);
+}
+
+.sash--sliding {
+  flex-grow: 1.06;
+  box-shadow:
+    inset 0 0 0 1px var(--frame-edge),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.sash__glass {
+  position: relative;
+  flex: 1;
+  display: block;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.16),
+    inset 0 6px 14px rgba(255, 255, 255, 0.35);
+}
+
+.sash__glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.14) 26%,
+    rgba(255, 255, 255, 0) 46%,
+    rgba(255, 255, 255, 0.2) 74%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+.sash__handle {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 32%;
+  max-height: 40px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: #c9d2de;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.32);
+}
+
+.sash--fixed .sash__handle {
+  right: 2px;
+}
+
+.sash--sliding .sash__handle {
+  left: 2px;
+}
+
+/* Frame colour driven by [attr.data-frame] */
+.window[data-frame="Anthracite"] {
+  --frame: #3b4148;
+  --frame-edge: rgba(0, 0, 0, 0.4);
+}
+
+.window[data-frame="White"] {
+  --frame: #eef1f5;
+  --frame-edge: rgba(20, 24, 31, 0.24);
+}
+
+.window[data-frame="Jet Black"] {
+  --frame: #16181d;
+  --frame-edge: rgba(255, 255, 255, 0.16);
+}
+
+.window[data-frame="Aluminium Grey"] {
+  --frame: #98a1a8;
+  --frame-edge: rgba(20, 24, 31, 0.3);
+}
+
+.window[data-frame="Golden Oak"] {
+  --frame: #a9743f;
+  --frame-edge: rgba(52, 29, 10, 0.5);
+}
+
+/* Glass type driven by [attr.data-glass] */
+.window[data-glass="Double Glazing"] {
+  --glass: linear-gradient(160deg, #d3e9f4, #f0f8fc 52%, #c6e0ee);
+}
+
+.window[data-glass="Triple Glazing"] {
+  --glass: linear-gradient(160deg, #c0dcea, #e6f4fb 52%, #b6d3e3);
+}
+
+.window[data-glass="Laminated Safety Glass"] {
+  --glass: linear-gradient(160deg, #dde8ef, #f5f9fb 52%, #d3e2ea);
+}
+
+.window[data-glass="Tinted Solar Glass"] {
+  --glass: linear-gradient(160deg, #93aeac, #bed3d0 52%, #8ba5a2);
+}
+
+.preview__caption {
+  margin: 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- Estimate ---------- */
+
+.quote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(16px, 2vw, 22px);
+  color: #ffffff;
+  background: var(--ink);
+  border-radius: var(--radius);
+}
+
+.quote__summary {
+  display: grid;
+  gap: 2px;
+}
+
+.quote__title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b9c4d4;
+}
+
+.quote__detail {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #cdd7e4;
+}
+
+.quote__amount {
+  margin: 0;
+}
+
+.quote__number {
+  display: inline-block;
+  font-size: clamp(1.6rem, 3.4vw, 2.1rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.quote__note {
+  flex-basis: 100%;
+  margin: 0;
+  padding-top: 10px;
+  font-size: 0.75rem;
+  color: #9aa8bb;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .configurator *,
+  .configurator *::before,
+  .configurator *::after {
+    transition: none !important;
+  }
+}
