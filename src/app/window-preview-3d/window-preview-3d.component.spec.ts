@@ -36,6 +36,12 @@ interface PreviewInternalState {
   sealMaterial: THREE.MeshStandardMaterial | null;
   geometryDisposables: Set<THREE.BufferGeometry>;
   materialDisposables: Set<THREE.Material>;
+  staticGeometries: Record<string, THREE.BufferGeometry> | null;
+  widthGeometryCache: Record<string, unknown> | null;
+  heightGeometryCache: Record<string, unknown> | null;
+  handleGeometryCache: Record<string, unknown> | null;
+  lockGeometryCache: Record<string, unknown> | null;
+  paneGeometryCache: Record<string, unknown> | null;
   animationFrameId: number | null;
   handleAnimationFrame: FrameRequestCallback;
   requestRender: () => void;
@@ -916,7 +922,7 @@ describe('WindowPreview3dComponent', () => {
     expect(fake.renderSpy).not.toHaveBeenCalled();
   });
 
-  it('rebuilds sliding assembly geometry, disposes each previous BufferGeometry once, keeps materials and controls functional on dimension changes', async () => {
+  it('rebuilds affected sliding assembly geometries, reuses cached buckets, disposes replaced geometries once and keeps materials and controls functional on dimension changes', async () => {
     const raf = mockAnimationFrames();
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
@@ -936,16 +942,21 @@ describe('WindowPreview3dComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
+    const disposedCount = oldGeometrySpies.filter((spy) => spy.mock.calls.length === 1).length;
+    const reusedCount = oldGeometrySpies.filter((spy) => spy.mock.calls.length === 0).length;
+    expect(disposedCount).toBe(19);
+    expect(reusedCount).toBe(13);
     for (const spy of oldGeometrySpies) {
-      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
     }
     for (const spy of materialSpies) {
       expect(spy).not.toHaveBeenCalled();
     }
 
     expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
-    for (const oldGeometry of oldGeometries) {
-      expect(state.geometryDisposables.has(oldGeometry)).toBe(false);
+    for (let i = 0; i < oldGeometries.length; i += 1) {
+      const wasDisposed = oldGeometrySpies[i].mock.calls.length === 1;
+      expect(state.geometryDisposables.has(oldGeometries[i])).toBe(!wasDisposed);
     }
 
     expectPositiveMeshGeometries(state.windowGroup!);
@@ -990,6 +1001,182 @@ describe('WindowPreview3dComponent', () => {
     state.controls!.rotateLeft(0.25);
     state.controls!.update();
     expect(state.controls!.getAzimuthalAngle()).not.toBeCloseTo(beforeAngle, 5);
+  });
+
+  it('populates all six bounded geometry cache slots with 32 unique geometries on initial build', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+    expect(Object.keys(state.staticGeometries!)).toHaveLength(7);
+    expect(Object.keys(state.widthGeometryCache!).filter((k) => k !== 'widthM')).toHaveLength(9);
+    expect(Object.keys(state.heightGeometryCache!).filter((k) => k !== 'heightM')).toHaveLength(9);
+    expect(Object.keys(state.handleGeometryCache!).filter((k) => k !== 'height')).toHaveLength(3);
+    expect(Object.keys(state.lockGeometryCache!).filter((k) => k !== 'height')).toHaveLength(3);
+    expect(
+      Object.keys(state.paneGeometryCache!).filter((k) => k !== 'widthM' && k !== 'heightM'),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    {
+      label: 'width-only change',
+      nextWidth: 2400,
+      nextHeight: 1000,
+      expectedReplaced: 10,
+      expectedReused: 22,
+    },
+    {
+      label: 'height-only change above hardware clamp (> 623 mm)',
+      nextWidth: 1200,
+      nextHeight: 1800,
+      expectedReplaced: 10,
+      expectedReused: 22,
+    },
+    {
+      label: 'height change in 440-571 mm range (handle varies, lock clamped)',
+      nextWidth: 1200,
+      nextHeight: 550,
+      expectedReplaced: 13,
+      expectedReused: 19,
+    },
+    {
+      label: 'height change in 300-439 mm range (handle and lock both vary)',
+      nextWidth: 1200,
+      nextHeight: 400,
+      expectedReplaced: 16,
+      expectedReused: 16,
+    },
+    {
+      label: 'simultaneous width and height change above hardware clamps',
+      nextWidth: 2400,
+      nextHeight: 1600,
+      expectedReplaced: 19,
+      expectedReused: 13,
+    },
+  ])(
+    'reuses unaffected geometry buckets for $label ($expectedReplaced replaced, $expectedReused reused)',
+    async ({ nextWidth, nextHeight, expectedReplaced, expectedReused }) => {
+      const raf = mockAnimationFrames();
+      const fixture = await setupComponent({ width: 1200, height: 1000 });
+      const state = getSceneState(fixture);
+
+      const initialSet = new Set(state.geometryDisposables);
+      const initialList = [...initialSet];
+      const disposeSpies = initialList.map((g) => vi.spyOn(g, 'dispose'));
+
+      const staticCornerBefore = state.staticGeometries!['frameCornerJoint'];
+      const widthRailBefore = state.widthGeometryCache!['sashRail'];
+      const heightStileBefore = state.heightGeometryCache!['sashStile'];
+      const handlePlateBefore = state.handleGeometryCache!['plate'];
+      const lockPlateBefore = state.lockGeometryCache!['plate'];
+
+      fixture.componentRef.setInput('width', nextWidth);
+      fixture.componentRef.setInput('height', nextHeight);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+
+      const disposedIndices = disposeSpies
+        .map((spy, idx) => (spy.mock.calls.length > 0 ? idx : -1))
+        .filter((idx) => idx !== -1);
+      const reusedGeometries = initialList.filter((_, idx) => disposeSpies[idx].mock.calls.length === 0);
+
+      expect(disposedIndices).toHaveLength(expectedReplaced);
+      expect(reusedGeometries).toHaveLength(expectedReused);
+      for (const idx of disposedIndices) {
+        expect(disposeSpies[idx]).toHaveBeenCalledTimes(1);
+        expect(state.geometryDisposables.has(initialList[idx])).toBe(false);
+      }
+      for (const reused of reusedGeometries) {
+        expect(state.geometryDisposables.has(reused)).toBe(true);
+      }
+
+      expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+      expect(state.staticGeometries!['frameCornerJoint']).toBe(staticCornerBefore);
+
+      if (nextWidth === 1200) {
+        expect(state.widthGeometryCache!['sashRail']).toBe(widthRailBefore);
+      } else {
+        expect(state.widthGeometryCache!['sashRail']).not.toBe(widthRailBefore);
+      }
+
+      if (nextHeight === 1000) {
+        expect(state.heightGeometryCache!['sashStile']).toBe(heightStileBefore);
+      } else {
+        expect(state.heightGeometryCache!['sashStile']).not.toBe(heightStileBefore);
+      }
+
+      if (nextHeight >= 624) {
+        expect(state.handleGeometryCache!['plate']).toBe(handlePlateBefore);
+      } else {
+        expect(state.handleGeometryCache!['plate']).not.toBe(handlePlateBefore);
+      }
+
+      if (nextHeight >= 492) {
+        expect(state.lockGeometryCache!['plate']).toBe(lockPlateBefore);
+      } else {
+        expect(state.lockGeometryCache!['plate']).not.toBe(lockPlateBefore);
+      }
+    },
+  );
+
+  it('keeps live geometry count bounded at 32 across repeated dimension toggles and disposes all remaining geometries once on destroy', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    const allCreatedSpies = new Map<THREE.BufferGeometry, ReturnType<typeof vi.spyOn>>();
+    const trackCurrentSpies = () => {
+      for (const geometry of state.geometryDisposables) {
+        if (!allCreatedSpies.has(geometry)) {
+          allCreatedSpies.set(geometry, vi.spyOn(geometry, 'dispose'));
+        }
+      }
+    };
+
+    trackCurrentSpies();
+
+    const dimensionSequence: ReadonlyArray<readonly [number, number]> = [
+      [2400, 1000],
+      [2400, 550],
+      [300, 300],
+      [4000, 3000],
+      [1800, 400],
+      [1200, 1000],
+    ];
+
+    for (const [w, h] of dimensionSequence) {
+      fixture.componentRef.setInput('width', w);
+      fixture.componentRef.setInput('height', h);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+
+      expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+      expectPositiveMeshGeometries(state.windowGroup!);
+      trackCurrentSpies();
+    }
+
+    const liveBeforeDestroy = [...state.geometryDisposables];
+    expect(liveBeforeDestroy).toHaveLength(EXPECTED_SHARED_GEOMETRY_COUNT);
+    for (const liveGeo of liveBeforeDestroy) {
+      expect(allCreatedSpies.get(liveGeo)!).not.toHaveBeenCalled();
+    }
+
+    fixture.destroy();
+
+    expect(state.geometryDisposables.size).toBe(0);
+    expect(state.staticGeometries).toBeNull();
+    expect(state.widthGeometryCache).toBeNull();
+    expect(state.heightGeometryCache).toBeNull();
+    expect(state.handleGeometryCache).toBeNull();
+    expect(state.lockGeometryCache).toBeNull();
+    expect(state.paneGeometryCache).toBeNull();
+
+    for (const spy of allCreatedSpies.values()) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
   });
 
   it.each([

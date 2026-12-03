@@ -338,6 +338,62 @@ const GLASS_PRESETS: ReadonlyMap<string, GlassMaterialPreset> = new Map([
   ],
 ]);
 
+interface StaticGeometries {
+  readonly frameCornerJoint: THREE.ExtrudeGeometry;
+  readonly trackDrainSlot: THREE.BoxGeometry;
+  readonly meetingStileCap: THREE.ExtrudeGeometry;
+  readonly sashCornerJoint: THREE.ExtrudeGeometry;
+  readonly fastener: THREE.CylinderGeometry;
+  readonly handleStandoff: THREE.CylinderGeometry;
+  readonly lockCylinder: THREE.CylinderGeometry;
+}
+
+interface WidthGeometries {
+  readonly widthM: number;
+  readonly frameHorizontal: THREE.BoxGeometry;
+  readonly frameBevelHorizontal: THREE.ExtrudeGeometry;
+  readonly frameInnerLipHorizontal: THREE.BoxGeometry;
+  readonly trackBase: THREE.BoxGeometry;
+  readonly trackRib: THREE.BoxGeometry;
+  readonly trackRunner: THREE.BoxGeometry;
+  readonly sashRail: THREE.BoxGeometry;
+  readonly sashBeadHorizontal: THREE.ExtrudeGeometry;
+  readonly sashGasketHorizontal: THREE.BoxGeometry;
+}
+
+interface HeightGeometries {
+  readonly heightM: number;
+  readonly frameVertical: THREE.BoxGeometry;
+  readonly frameJambReveal: THREE.BoxGeometry;
+  readonly frameBevelVertical: THREE.ExtrudeGeometry;
+  readonly frameInnerLipVertical: THREE.BoxGeometry;
+  readonly meetingStile: THREE.BoxGeometry;
+  readonly meetingStileSeal: THREE.BoxGeometry;
+  readonly sashStile: THREE.BoxGeometry;
+  readonly sashBeadVertical: THREE.ExtrudeGeometry;
+  readonly sashGasketVertical: THREE.BoxGeometry;
+}
+
+interface HandleProfileGeometries {
+  readonly height: number;
+  readonly plate: THREE.ExtrudeGeometry;
+  readonly grip: THREE.ExtrudeGeometry;
+  readonly inlay: THREE.BoxGeometry;
+}
+
+interface LockProfileGeometries {
+  readonly height: number;
+  readonly plate: THREE.ExtrudeGeometry;
+  readonly lever: THREE.ExtrudeGeometry;
+  readonly keeper: THREE.ExtrudeGeometry;
+}
+
+interface PaneGeometryCache {
+  readonly widthM: number;
+  readonly heightM: number;
+  readonly pane: THREE.BoxGeometry;
+}
+
 interface SashGeometries {
   readonly rail: THREE.BoxGeometry;
   readonly stile: THREE.BoxGeometry;
@@ -420,6 +476,12 @@ export class WindowPreview3dComponent {
   /** Separate geometry vs persistent material tracking so dimension rebuilds never leak or dispose live materials. */
   private readonly geometryDisposables = new Set<THREE.BufferGeometry>();
   private readonly materialDisposables = new Set<THREE.Material>();
+  private staticGeometries: StaticGeometries | null = null;
+  private widthGeometryCache: WidthGeometries | null = null;
+  private heightGeometryCache: HeightGeometries | null = null;
+  private handleGeometryCache: HandleProfileGeometries | null = null;
+  private lockGeometryCache: LockProfileGeometries | null = null;
+  private paneGeometryCache: PaneGeometryCache | null = null;
 
   private readonly handleControlsChange = (): void => {
     if (this.isUpdatingControls || this.isFramingCamera || untracked(this.unavailable)) {
@@ -746,7 +808,7 @@ export class WindowPreview3dComponent {
       return;
     }
 
-    this.disposeGeometries();
+    this.windowGroup.clear();
 
     const widthM = this.clampMm(this.width(), MIN_WIDTH_MM, MAX_WIDTH_MM, DEFAULT_WIDTH_MM) / 1000;
     const heightM =
@@ -761,114 +823,70 @@ export class WindowPreview3dComponent {
     const sashHeight = innerHeight - TRACK_BASE_HEIGHT * 2;
     const paneWidth = sashWidth - SASH_PROFILE * 2;
     const paneHeight = sashHeight - SASH_PROFILE * 2;
-
-    this.buildOuterFrame(this.windowGroup, widthM, heightM, innerWidth, innerHeight);
-    this.buildSlidingTracks(this.windowGroup, trackSpan, innerHeight);
-    this.buildMeetingStile(this.windowGroup, sashHeight);
-
     const beadHorizontalSpan = paneWidth - SASH_BEAD_SIZE * 2;
     const gasketVerticalSpan = paneHeight - SASH_BEAD_SIZE * 2 - GASKET_THICKNESS * 2;
-    const sashGeometries: SashGeometries = {
-      rail: this.trackGeometry(new THREE.BoxGeometry(sashWidth, SASH_PROFILE, SASH_DEPTH)),
-      stile: this.trackGeometry(new THREE.BoxGeometry(SASH_PROFILE, paneHeight, SASH_DEPTH)),
-      cornerJoint: this.createBevelledProfileGeometry(
-        SASH_CORNER_SIZE,
-        SASH_CORNER_SIZE,
-        SASH_CORNER_DEPTH,
-        0.002,
-        SASH_CORNER_CHAMFER,
-      ),
-      beadHorizontal: this.createBevelledProfileGeometry(
-        beadHorizontalSpan,
-        SASH_BEAD_SIZE,
-        SASH_BEAD_DEPTH,
-        0.001,
-        SASH_BEAD_CHAMFER,
-      ),
-      beadVertical: this.createBevelledProfileGeometry(
-        SASH_BEAD_SIZE,
-        paneHeight,
-        SASH_BEAD_DEPTH,
-        0.001,
-        SASH_BEAD_CHAMFER,
-      ),
-      gasketHorizontal: this.trackGeometry(
-        new THREE.BoxGeometry(beadHorizontalSpan, GASKET_THICKNESS, GASKET_DEPTH),
-      ),
-      gasketVertical: this.trackGeometry(
-        new THREE.BoxGeometry(GASKET_THICKNESS, gasketVerticalSpan, GASKET_DEPTH),
-      ),
-      pane: this.trackGeometry(new THREE.BoxGeometry(paneWidth, paneHeight, GLASS_THICKNESS)),
-    };
-
-    const fastenerGeometry = this.createZAlignedCylinderGeometry(
-      FASTENER_RADIUS,
-      FASTENER_RADIUS,
-      FASTENER_DEPTH,
-      12,
-    );
-
     const handleHeight = Math.min(0.15, Math.max(0.055, paneHeight * 0.34));
-    const handleGeometries: HandleGeometries = {
-      plate: this.createBevelledProfileGeometry(
-        HANDLE_PLATE_WIDTH,
-        handleHeight,
-        HANDLE_PLATE_DEPTH,
-        0.003,
-        HANDLE_PLATE_BEVEL,
-      ),
-      standoff: this.createZAlignedCylinderGeometry(
-        HANDLE_STAND_RADIUS_TOP,
-        HANDLE_STAND_RADIUS_BASE,
-        HANDLE_STAND_DEPTH,
-        14,
-      ),
-      grip: this.createBevelledProfileGeometry(
-        HANDLE_GRIP_WIDTH,
-        handleHeight * 0.72,
-        HANDLE_GRIP_DEPTH,
-        0.003,
-        HANDLE_GRIP_BEVEL,
-      ),
-      inlay: this.trackGeometry(
-        new THREE.BoxGeometry(HANDLE_INLAY_WIDTH, handleHeight * 0.46, HANDLE_INLAY_DEPTH),
-      ),
-      fastener: fastenerGeometry,
-      height: handleHeight,
+    const lockHeight = Math.min(0.068, Math.max(0.036, paneHeight * 0.22));
+
+    const staticGeoms = this.ensureStaticGeometries();
+    const widthGeoms = this.ensureWidthGeometries({
+      widthM,
+      innerWidth,
+      trackSpan,
+      sashWidth,
+      beadHorizontalSpan,
+    });
+    const heightGeoms = this.ensureHeightGeometries({
+      heightM,
+      innerHeight,
+      sashHeight,
+      paneHeight,
+      gasketVerticalSpan,
+    });
+    const handleProfileGeoms = this.ensureHandleProfileGeometries(handleHeight);
+    const lockProfileGeoms = this.ensureLockProfileGeometries(lockHeight);
+    const paneGeometry = this.ensurePaneGeometry(widthM, heightM, paneWidth, paneHeight);
+
+    this.buildOuterFrame(
+      this.windowGroup,
+      widthM,
+      heightM,
+      innerWidth,
+      innerHeight,
+      staticGeoms,
+      widthGeoms,
+      heightGeoms,
+    );
+    this.buildSlidingTracks(this.windowGroup, trackSpan, innerHeight, staticGeoms, widthGeoms);
+    this.buildMeetingStile(this.windowGroup, sashHeight, staticGeoms, heightGeoms);
+
+    const sashGeometries: SashGeometries = {
+      rail: widthGeoms.sashRail,
+      stile: heightGeoms.sashStile,
+      cornerJoint: staticGeoms.sashCornerJoint,
+      beadHorizontal: widthGeoms.sashBeadHorizontal,
+      beadVertical: heightGeoms.sashBeadVertical,
+      gasketHorizontal: widthGeoms.sashGasketHorizontal,
+      gasketVertical: heightGeoms.sashGasketVertical,
+      pane: paneGeometry,
     };
 
-    const lockHeight = Math.min(0.068, Math.max(0.036, paneHeight * 0.22));
-    const lockGeometries: LockGeometries = {
-      plate: this.createBevelledProfileGeometry(
-        LOCK_PLATE_WIDTH,
-        lockHeight,
-        LOCK_PLATE_DEPTH,
-        0.003,
-        LOCK_PLATE_BEVEL,
-      ),
-      cylinder: this.createZAlignedCylinderGeometry(
-        LOCK_CYLINDER_RADIUS,
-        LOCK_CYLINDER_RADIUS + 0.0008,
-        LOCK_CYLINDER_DEPTH,
-        14,
-      ),
-      lever: this.createBevelledProfileGeometry(
-        LOCK_LEVER_WIDTH,
-        lockHeight * 0.62,
-        LOCK_LEVER_DEPTH,
-        0.002,
-        LOCK_LEVER_BEVEL,
-      ),
-      fastener: fastenerGeometry,
-      height: lockHeight,
+    const handleGeometries: HandleGeometries = {
+      plate: handleProfileGeoms.plate,
+      standoff: staticGeoms.handleStandoff,
+      grip: handleProfileGeoms.grip,
+      inlay: handleProfileGeoms.inlay,
+      fastener: staticGeoms.fastener,
+      height: handleProfileGeoms.height,
     };
-    const lockKeeperGeometry = this.createBevelledProfileGeometry(
-      LOCK_KEEPER_WIDTH,
-      lockHeight * 0.56,
-      LOCK_KEEPER_DEPTH,
-      0.001,
-      LOCK_KEEPER_BEVEL,
-    );
+
+    const lockGeometries: LockGeometries = {
+      plate: lockProfileGeoms.plate,
+      cylinder: staticGeoms.lockCylinder,
+      lever: lockProfileGeoms.lever,
+      fastener: staticGeoms.fastener,
+      height: lockProfileGeoms.height,
+    };
 
     const sashOffsetX = (trackSpan - sashWidth) / 2;
 
@@ -883,7 +901,7 @@ export class WindowPreview3dComponent {
       handleGeometries,
     });
     const backStileX = sashWidth / 2 - SASH_PROFILE / 2;
-    const lockKeeper = new THREE.Mesh(lockKeeperGeometry, this.hardwareAccentMaterial);
+    const lockKeeper = new THREE.Mesh(lockProfileGeoms.keeper, this.hardwareAccentMaterial);
     lockKeeper.name = 'lock-keeper';
     lockKeeper.position.set(backStileX - 0.0105, 0, SASH_DEPTH / 2 + LOCK_KEEPER_DEPTH / 2);
     sashBack.add(lockKeeper);
@@ -903,6 +921,291 @@ export class WindowPreview3dComponent {
     sashFront.add(frontLock);
 
     this.windowGroup.add(sashBack, sashFront);
+  }
+
+  private ensureStaticGeometries(): StaticGeometries {
+    if (this.staticGeometries) {
+      return this.staticGeometries;
+    }
+
+    this.staticGeometries = {
+      frameCornerJoint: this.createBevelledProfileGeometry(
+        FRAME_CORNER_SIZE,
+        FRAME_CORNER_SIZE,
+        FRAME_CORNER_DEPTH,
+        0.0025,
+        FRAME_CORNER_CHAMFER,
+      ),
+      trackDrainSlot: this.trackGeometry(
+        new THREE.BoxGeometry(TRACK_DRAIN_WIDTH, TRACK_DRAIN_HEIGHT, TRACK_DRAIN_DEPTH),
+      ),
+      meetingStileCap: this.createBevelledProfileGeometry(
+        INTERLOCK_CAP_WIDTH,
+        INTERLOCK_CAP_HEIGHT,
+        INTERLOCK_CAP_DEPTH,
+        0.0015,
+        0.001,
+      ),
+      sashCornerJoint: this.createBevelledProfileGeometry(
+        SASH_CORNER_SIZE,
+        SASH_CORNER_SIZE,
+        SASH_CORNER_DEPTH,
+        0.002,
+        SASH_CORNER_CHAMFER,
+      ),
+      fastener: this.createZAlignedCylinderGeometry(
+        FASTENER_RADIUS,
+        FASTENER_RADIUS,
+        FASTENER_DEPTH,
+        12,
+      ),
+      handleStandoff: this.createZAlignedCylinderGeometry(
+        HANDLE_STAND_RADIUS_TOP,
+        HANDLE_STAND_RADIUS_BASE,
+        HANDLE_STAND_DEPTH,
+        14,
+      ),
+      lockCylinder: this.createZAlignedCylinderGeometry(
+        LOCK_CYLINDER_RADIUS,
+        LOCK_CYLINDER_RADIUS + 0.0008,
+        LOCK_CYLINDER_DEPTH,
+        14,
+      ),
+    };
+    return this.staticGeometries;
+  }
+
+  private ensureWidthGeometries(options: {
+    readonly widthM: number;
+    readonly innerWidth: number;
+    readonly trackSpan: number;
+    readonly sashWidth: number;
+    readonly beadHorizontalSpan: number;
+  }): WidthGeometries {
+    const existing = this.widthGeometryCache;
+    if (existing && existing.widthM === options.widthM) {
+      return existing;
+    }
+
+    if (existing) {
+      this.releaseGeometries([
+        existing.frameHorizontal,
+        existing.frameBevelHorizontal,
+        existing.frameInnerLipHorizontal,
+        existing.trackBase,
+        existing.trackRib,
+        existing.trackRunner,
+        existing.sashRail,
+        existing.sashBeadHorizontal,
+        existing.sashGasketHorizontal,
+      ]);
+      this.widthGeometryCache = null;
+    }
+
+    this.widthGeometryCache = {
+      widthM: options.widthM,
+      frameHorizontal: this.trackGeometry(
+        new THREE.BoxGeometry(options.widthM, FRAME_PROFILE, FRAME_DEPTH),
+      ),
+      frameBevelHorizontal: this.createBevelledProfileGeometry(
+        options.widthM - FRAME_CORNER_INSET * 2,
+        FRAME_BEVEL_FACE,
+        FRAME_BEVEL_DEPTH,
+        0.002,
+        FRAME_BEVEL_CHAMFER,
+      ),
+      frameInnerLipHorizontal: this.trackGeometry(
+        new THREE.BoxGeometry(
+          options.innerWidth - FRAME_INNER_LIP_SIZE * 2,
+          FRAME_INNER_LIP_SIZE,
+          FRAME_INNER_LIP_DEPTH,
+        ),
+      ),
+      trackBase: this.trackGeometry(
+        new THREE.BoxGeometry(options.trackSpan, TRACK_BASE_HEIGHT, TRACK_BASE_DEPTH),
+      ),
+      trackRib: this.trackGeometry(
+        new THREE.BoxGeometry(options.trackSpan, TRACK_RIB_HEIGHT, TRACK_RIB_THICKNESS),
+      ),
+      trackRunner: this.trackGeometry(
+        new THREE.BoxGeometry(options.trackSpan, TRACK_RUNNER_HEIGHT, TRACK_RUNNER_THICKNESS),
+      ),
+      sashRail: this.trackGeometry(
+        new THREE.BoxGeometry(options.sashWidth, SASH_PROFILE, SASH_DEPTH),
+      ),
+      sashBeadHorizontal: this.createBevelledProfileGeometry(
+        options.beadHorizontalSpan,
+        SASH_BEAD_SIZE,
+        SASH_BEAD_DEPTH,
+        0.001,
+        SASH_BEAD_CHAMFER,
+      ),
+      sashGasketHorizontal: this.trackGeometry(
+        new THREE.BoxGeometry(options.beadHorizontalSpan, GASKET_THICKNESS, GASKET_DEPTH),
+      ),
+    };
+    return this.widthGeometryCache;
+  }
+
+  private ensureHeightGeometries(options: {
+    readonly heightM: number;
+    readonly innerHeight: number;
+    readonly sashHeight: number;
+    readonly paneHeight: number;
+    readonly gasketVerticalSpan: number;
+  }): HeightGeometries {
+    const existing = this.heightGeometryCache;
+    if (existing && existing.heightM === options.heightM) {
+      return existing;
+    }
+
+    if (existing) {
+      this.releaseGeometries([
+        existing.frameVertical,
+        existing.frameJambReveal,
+        existing.frameBevelVertical,
+        existing.frameInnerLipVertical,
+        existing.meetingStile,
+        existing.meetingStileSeal,
+        existing.sashStile,
+        existing.sashBeadVertical,
+        existing.sashGasketVertical,
+      ]);
+      this.heightGeometryCache = null;
+    }
+
+    this.heightGeometryCache = {
+      heightM: options.heightM,
+      frameVertical: this.trackGeometry(
+        new THREE.BoxGeometry(FRAME_PROFILE, options.innerHeight, FRAME_DEPTH),
+      ),
+      frameJambReveal: this.trackGeometry(
+        new THREE.BoxGeometry(JAMB_REVEAL_WIDTH, options.innerHeight, JAMB_REVEAL_DEPTH),
+      ),
+      frameBevelVertical: this.createBevelledProfileGeometry(
+        FRAME_BEVEL_FACE,
+        options.heightM - FRAME_CORNER_INSET * 2,
+        FRAME_BEVEL_DEPTH,
+        0.002,
+        FRAME_BEVEL_CHAMFER,
+      ),
+      frameInnerLipVertical: this.trackGeometry(
+        new THREE.BoxGeometry(FRAME_INNER_LIP_SIZE, options.innerHeight, FRAME_INNER_LIP_DEPTH),
+      ),
+      meetingStile: this.trackGeometry(
+        new THREE.BoxGeometry(INTERLOCK_WIDTH, options.sashHeight, INTERLOCK_DEPTH),
+      ),
+      meetingStileSeal: this.trackGeometry(
+        new THREE.BoxGeometry(INTERLOCK_SEAL_WIDTH, options.sashHeight, INTERLOCK_SEAL_DEPTH),
+      ),
+      sashStile: this.trackGeometry(
+        new THREE.BoxGeometry(SASH_PROFILE, options.paneHeight, SASH_DEPTH),
+      ),
+      sashBeadVertical: this.createBevelledProfileGeometry(
+        SASH_BEAD_SIZE,
+        options.paneHeight,
+        SASH_BEAD_DEPTH,
+        0.001,
+        SASH_BEAD_CHAMFER,
+      ),
+      sashGasketVertical: this.trackGeometry(
+        new THREE.BoxGeometry(GASKET_THICKNESS, options.gasketVerticalSpan, GASKET_DEPTH),
+      ),
+    };
+    return this.heightGeometryCache;
+  }
+
+  private ensureHandleProfileGeometries(handleHeight: number): HandleProfileGeometries {
+    const existing = this.handleGeometryCache;
+    if (existing && existing.height === handleHeight) {
+      return existing;
+    }
+
+    if (existing) {
+      this.releaseGeometries([existing.plate, existing.grip, existing.inlay]);
+      this.handleGeometryCache = null;
+    }
+
+    this.handleGeometryCache = {
+      height: handleHeight,
+      plate: this.createBevelledProfileGeometry(
+        HANDLE_PLATE_WIDTH,
+        handleHeight,
+        HANDLE_PLATE_DEPTH,
+        0.003,
+        HANDLE_PLATE_BEVEL,
+      ),
+      grip: this.createBevelledProfileGeometry(
+        HANDLE_GRIP_WIDTH,
+        handleHeight * 0.72,
+        HANDLE_GRIP_DEPTH,
+        0.003,
+        HANDLE_GRIP_BEVEL,
+      ),
+      inlay: this.trackGeometry(
+        new THREE.BoxGeometry(HANDLE_INLAY_WIDTH, handleHeight * 0.46, HANDLE_INLAY_DEPTH),
+      ),
+    };
+    return this.handleGeometryCache;
+  }
+
+  private ensureLockProfileGeometries(lockHeight: number): LockProfileGeometries {
+    const existing = this.lockGeometryCache;
+    if (existing && existing.height === lockHeight) {
+      return existing;
+    }
+
+    if (existing) {
+      this.releaseGeometries([existing.plate, existing.lever, existing.keeper]);
+      this.lockGeometryCache = null;
+    }
+
+    this.lockGeometryCache = {
+      height: lockHeight,
+      plate: this.createBevelledProfileGeometry(
+        LOCK_PLATE_WIDTH,
+        lockHeight,
+        LOCK_PLATE_DEPTH,
+        0.003,
+        LOCK_PLATE_BEVEL,
+      ),
+      lever: this.createBevelledProfileGeometry(
+        LOCK_LEVER_WIDTH,
+        lockHeight * 0.62,
+        LOCK_LEVER_DEPTH,
+        0.002,
+        LOCK_LEVER_BEVEL,
+      ),
+      keeper: this.createBevelledProfileGeometry(
+        LOCK_KEEPER_WIDTH,
+        lockHeight * 0.56,
+        LOCK_KEEPER_DEPTH,
+        0.001,
+        LOCK_KEEPER_BEVEL,
+      ),
+    };
+    return this.lockGeometryCache;
+  }
+
+  private ensurePaneGeometry(
+    widthM: number,
+    heightM: number,
+    paneWidth: number,
+    paneHeight: number,
+  ): THREE.BoxGeometry {
+    const existing = this.paneGeometryCache;
+    if (existing && existing.widthM === widthM && existing.heightM === heightM) {
+      return existing.pane;
+    }
+
+    if (existing) {
+      this.releaseGeometries([existing.pane]);
+      this.paneGeometryCache = null;
+    }
+
+    const pane = this.trackGeometry(new THREE.BoxGeometry(paneWidth, paneHeight, GLASS_THICKNESS));
+    this.paneGeometryCache = { widthM, heightM, pane };
+    return pane;
   }
 
   private createBevelledProfileGeometry(
@@ -961,52 +1264,13 @@ export class WindowPreview3dComponent {
     heightM: number,
     innerWidth: number,
     innerHeight: number,
+    staticGeoms: StaticGeometries,
+    widthGeoms: WidthGeometries,
+    heightGeoms: HeightGeometries,
   ): void {
     if (!this.frameMaterial || !this.mullionMaterial) {
       return;
     }
-
-    const horizontalGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(widthM, FRAME_PROFILE, FRAME_DEPTH),
-    );
-    const verticalGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(FRAME_PROFILE, innerHeight, FRAME_DEPTH),
-    );
-    const jambRevealGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(JAMB_REVEAL_WIDTH, innerHeight, JAMB_REVEAL_DEPTH),
-    );
-
-    const bevelHorizontalGeometry = this.createBevelledProfileGeometry(
-      widthM - FRAME_CORNER_INSET * 2,
-      FRAME_BEVEL_FACE,
-      FRAME_BEVEL_DEPTH,
-      0.002,
-      FRAME_BEVEL_CHAMFER,
-    );
-    const bevelVerticalGeometry = this.createBevelledProfileGeometry(
-      FRAME_BEVEL_FACE,
-      heightM - FRAME_CORNER_INSET * 2,
-      FRAME_BEVEL_DEPTH,
-      0.002,
-      FRAME_BEVEL_CHAMFER,
-    );
-    const cornerJointGeometry = this.createBevelledProfileGeometry(
-      FRAME_CORNER_SIZE,
-      FRAME_CORNER_SIZE,
-      FRAME_CORNER_DEPTH,
-      0.0025,
-      FRAME_CORNER_CHAMFER,
-    );
-    const innerLipHorizontalGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(
-        innerWidth - FRAME_INNER_LIP_SIZE * 2,
-        FRAME_INNER_LIP_SIZE,
-        FRAME_INNER_LIP_DEPTH,
-      ),
-    );
-    const innerLipVerticalGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(FRAME_INNER_LIP_SIZE, innerHeight, FRAME_INNER_LIP_DEPTH),
-    );
 
     const frameY = heightM / 2 - FRAME_PROFILE / 2;
     const frameX = widthM / 2 - FRAME_PROFILE / 2;
@@ -1015,21 +1279,21 @@ export class WindowPreview3dComponent {
     const innerLipX = innerWidth / 2 - FRAME_INNER_LIP_SIZE / 2;
 
     for (const y of [frameY, -frameY]) {
-      const member = new THREE.Mesh(horizontalGeometry, this.frameMaterial);
+      const member = new THREE.Mesh(widthGeoms.frameHorizontal, this.frameMaterial);
       member.name = 'frame-horizontal';
       member.position.set(0, y, 0);
       parent.add(member);
     }
 
     for (const x of [frameX, -frameX]) {
-      const member = new THREE.Mesh(verticalGeometry, this.frameMaterial);
+      const member = new THREE.Mesh(heightGeoms.frameVertical, this.frameMaterial);
       member.name = 'frame-vertical';
       member.position.set(x, 0, 0);
       parent.add(member);
     }
 
     for (const x of [revealX, -revealX]) {
-      const reveal = new THREE.Mesh(jambRevealGeometry, this.mullionMaterial);
+      const reveal = new THREE.Mesh(heightGeoms.frameJambReveal, this.mullionMaterial);
       reveal.name = 'frame-jamb-reveal';
       reveal.position.set(x, 0, 0);
       parent.add(reveal);
@@ -1041,14 +1305,14 @@ export class WindowPreview3dComponent {
       const lipZ = zSign * FRAME_INNER_LIP_OFFSET_Z;
 
       for (const y of [frameY, -frameY]) {
-        const trim = new THREE.Mesh(bevelHorizontalGeometry, this.frameMaterial);
+        const trim = new THREE.Mesh(widthGeoms.frameBevelHorizontal, this.frameMaterial);
         trim.name = 'frame-bevel-horizontal';
         trim.position.set(0, y, bevelZ);
         parent.add(trim);
       }
 
       for (const x of [frameX, -frameX]) {
-        const trim = new THREE.Mesh(bevelVerticalGeometry, this.frameMaterial);
+        const trim = new THREE.Mesh(heightGeoms.frameBevelVertical, this.frameMaterial);
         trim.name = 'frame-bevel-vertical';
         trim.position.set(x, 0, bevelZ);
         parent.add(trim);
@@ -1056,7 +1320,7 @@ export class WindowPreview3dComponent {
 
       for (const x of [frameX, -frameX]) {
         for (const y of [frameY, -frameY]) {
-          const joint = new THREE.Mesh(cornerJointGeometry, this.mullionMaterial);
+          const joint = new THREE.Mesh(staticGeoms.frameCornerJoint, this.mullionMaterial);
           joint.name = 'frame-corner-joint';
           joint.position.set(x, y, cornerZ);
           parent.add(joint);
@@ -1064,14 +1328,14 @@ export class WindowPreview3dComponent {
       }
 
       for (const y of [innerLipY, -innerLipY]) {
-        const lip = new THREE.Mesh(innerLipHorizontalGeometry, this.mullionMaterial);
+        const lip = new THREE.Mesh(widthGeoms.frameInnerLipHorizontal, this.mullionMaterial);
         lip.name = 'frame-inner-lip';
         lip.position.set(0, y, lipZ);
         parent.add(lip);
       }
 
       for (const x of [innerLipX, -innerLipX]) {
-        const lip = new THREE.Mesh(innerLipVerticalGeometry, this.mullionMaterial);
+        const lip = new THREE.Mesh(heightGeoms.frameInnerLipVertical, this.mullionMaterial);
         lip.name = 'frame-inner-lip';
         lip.position.set(x, 0, lipZ);
         parent.add(lip);
@@ -1079,23 +1343,16 @@ export class WindowPreview3dComponent {
     }
   }
 
-  private buildSlidingTracks(parent: THREE.Group, trackSpan: number, innerHeight: number): void {
+  private buildSlidingTracks(
+    parent: THREE.Group,
+    trackSpan: number,
+    innerHeight: number,
+    staticGeoms: StaticGeometries,
+    widthGeoms: WidthGeometries,
+  ): void {
     if (!this.mullionMaterial || !this.handleMaterial || !this.sealMaterial) {
       return;
     }
-
-    const baseGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(trackSpan, TRACK_BASE_HEIGHT, TRACK_BASE_DEPTH),
-    );
-    const ribGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(trackSpan, TRACK_RIB_HEIGHT, TRACK_RIB_THICKNESS),
-    );
-    const runnerGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(trackSpan, TRACK_RUNNER_HEIGHT, TRACK_RUNNER_THICKNESS),
-    );
-    const drainSlotGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(TRACK_DRAIN_WIDTH, TRACK_DRAIN_HEIGHT, TRACK_DRAIN_DEPTH),
-    );
 
     const trackConfigs: ReadonlyArray<{ readonly name: string; readonly direction: 1 | -1 }> = [
       { name: 'track-bottom', direction: 1 },
@@ -1107,13 +1364,13 @@ export class WindowPreview3dComponent {
       trackGroup.name = config.name;
 
       const edgeY = (-config.direction * innerHeight) / 2;
-      const base = new THREE.Mesh(baseGeometry, this.mullionMaterial);
+      const base = new THREE.Mesh(widthGeoms.trackBase, this.mullionMaterial);
       base.name = `${config.name}-base`;
       base.position.set(0, edgeY + config.direction * (TRACK_BASE_HEIGHT / 2), 0);
       trackGroup.add(base);
 
       for (const z of [-TRACK_RIB_OUTER_Z, 0, TRACK_RIB_OUTER_Z]) {
-        const rib = new THREE.Mesh(ribGeometry, this.mullionMaterial);
+        const rib = new THREE.Mesh(widthGeoms.trackRib, this.mullionMaterial);
         rib.name = `${config.name}-rib`;
         rib.position.set(
           0,
@@ -1124,7 +1381,7 @@ export class WindowPreview3dComponent {
       }
 
       for (const z of [-TRACK_OFFSET_Z, TRACK_OFFSET_Z]) {
-        const runner = new THREE.Mesh(runnerGeometry, this.handleMaterial);
+        const runner = new THREE.Mesh(widthGeoms.trackRunner, this.handleMaterial);
         runner.name = `${config.name}-runner`;
         runner.position.set(
           0,
@@ -1137,7 +1394,7 @@ export class WindowPreview3dComponent {
       if (config.name === 'track-bottom') {
         const drainOffsetX = trackSpan * 0.34;
         for (const x of [-drainOffsetX, drainOffsetX]) {
-          const drain = new THREE.Mesh(drainSlotGeometry, this.sealMaterial);
+          const drain = new THREE.Mesh(staticGeoms.trackDrainSlot, this.sealMaterial);
           drain.name = 'track-drain-slot';
           drain.position.set(x, edgeY + TRACK_BASE_HEIGHT + TRACK_DRAIN_HEIGHT / 2, TRACK_DRAIN_Z);
           trackGroup.add(drain);
@@ -1148,33 +1405,24 @@ export class WindowPreview3dComponent {
     }
   }
 
-  private buildMeetingStile(parent: THREE.Group, sashHeight: number): void {
+  private buildMeetingStile(
+    parent: THREE.Group,
+    sashHeight: number,
+    staticGeoms: StaticGeometries,
+    heightGeoms: HeightGeometries,
+  ): void {
     if (!this.mullionMaterial || !this.sealMaterial || !this.hardwareAccentMaterial) {
       return;
     }
 
-    const interlockGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(INTERLOCK_WIDTH, sashHeight, INTERLOCK_DEPTH),
-    );
-    const interlockSealGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(INTERLOCK_SEAL_WIDTH, sashHeight, INTERLOCK_SEAL_DEPTH),
-    );
-    const interlockCapGeometry = this.createBevelledProfileGeometry(
-      INTERLOCK_CAP_WIDTH,
-      INTERLOCK_CAP_HEIGHT,
-      INTERLOCK_CAP_DEPTH,
-      0.0015,
-      0.001,
-    );
-
-    const interlock = new THREE.Mesh(interlockGeometry, this.mullionMaterial);
+    const interlock = new THREE.Mesh(heightGeoms.meetingStile, this.mullionMaterial);
     interlock.name = 'meeting-stile';
     interlock.position.set(0, 0, 0);
     parent.add(interlock);
 
     const sealOffsetX = INTERLOCK_WIDTH / 2 + INTERLOCK_SEAL_WIDTH / 2;
     for (const x of [-sealOffsetX, sealOffsetX]) {
-      const seal = new THREE.Mesh(interlockSealGeometry, this.sealMaterial);
+      const seal = new THREE.Mesh(heightGeoms.meetingStileSeal, this.sealMaterial);
       seal.name = 'meeting-stile-seal';
       seal.position.set(x, 0, 0);
       parent.add(seal);
@@ -1182,7 +1430,7 @@ export class WindowPreview3dComponent {
 
     const capOffsetY = sashHeight / 2 - INTERLOCK_CAP_HEIGHT / 2;
     for (const y of [capOffsetY, -capOffsetY]) {
-      const cap = new THREE.Mesh(interlockCapGeometry, this.hardwareAccentMaterial);
+      const cap = new THREE.Mesh(staticGeoms.meetingStileCap, this.hardwareAccentMaterial);
       cap.name = 'meeting-stile-cap';
       cap.position.set(0, y, 0);
       parent.add(cap);
@@ -1510,12 +1758,25 @@ export class WindowPreview3dComponent {
     return material;
   }
 
+  private releaseGeometries(geometries: readonly THREE.BufferGeometry[]): void {
+    for (const geometry of geometries) {
+      this.geometryDisposables.delete(geometry);
+      geometry.dispose();
+    }
+  }
+
   private disposeGeometries(): void {
     this.windowGroup?.clear();
     for (const geometry of this.geometryDisposables) {
       geometry.dispose();
     }
     this.geometryDisposables.clear();
+    this.staticGeometries = null;
+    this.widthGeometryCache = null;
+    this.heightGeometryCache = null;
+    this.handleGeometryCache = null;
+    this.lockGeometryCache = null;
+    this.paneGeometryCache = null;
   }
 
   private dispose(): void {
