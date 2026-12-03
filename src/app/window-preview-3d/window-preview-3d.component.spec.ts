@@ -28,18 +28,20 @@ interface PreviewInternalState {
   controls: OrbitControls | null;
   environmentHandle: SceneEnvironmentHandle | null;
   windowGroup: THREE.Group | null;
-  frameMaterial: THREE.MeshStandardMaterial | null;
-  mullionMaterial: THREE.MeshStandardMaterial | null;
+  frameMaterial: THREE.MeshPhysicalMaterial | null;
+  mullionMaterial: THREE.MeshPhysicalMaterial | null;
   glassMaterial: THREE.MeshPhysicalMaterial | null;
   handleMaterial: THREE.MeshStandardMaterial | null;
+  hardwareAccentMaterial: THREE.MeshStandardMaterial | null;
+  sealMaterial: THREE.MeshStandardMaterial | null;
   geometryDisposables: Set<THREE.BufferGeometry>;
   materialDisposables: Set<THREE.Material>;
   animationFrameId: number | null;
   unavailable: () => boolean;
 }
 
-const EXPECTED_SHARED_GEOMETRY_COUNT = 12;
-const EXPECTED_PERSISTENT_MATERIAL_COUNT = 4;
+const EXPECTED_SHARED_GEOMETRY_COUNT = 32;
+const EXPECTED_PERSISTENT_MATERIAL_COUNT = 6;
 
 function createFakeRenderer(): FakeRendererHandle {
   const renderSpy = vi.fn();
@@ -166,24 +168,33 @@ describe('WindowPreview3dComponent', () => {
     return fixture.componentInstance as unknown as PreviewInternalState;
   }
 
-  function collectMeshes(group: THREE.Group): THREE.Mesh<THREE.BoxGeometry>[] {
-    const meshes: THREE.Mesh<THREE.BoxGeometry>[] = [];
+  function collectMeshes(group: THREE.Group): THREE.Mesh[] {
+    const meshes: THREE.Mesh[] = [];
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        meshes.push(obj as THREE.Mesh<THREE.BoxGeometry>);
+        meshes.push(obj);
       }
     });
     return meshes;
   }
 
-  function expectPositiveBoxGeometries(group: THREE.Group): void {
+  function expectPositiveMeshGeometries(group: THREE.Group): void {
     const meshes = collectMeshes(group);
-    expect(meshes.length).toBeGreaterThanOrEqual(25);
+    expect(meshes.length).toBeGreaterThanOrEqual(100);
     for (const mesh of meshes) {
-      const { width, height, depth } = mesh.geometry.parameters;
-      expect(width).toBeGreaterThan(0);
-      expect(height).toBeGreaterThan(0);
-      expect(depth).toBeGreaterThan(0);
+      if (mesh.geometry instanceof THREE.BoxGeometry) {
+        const { width, height, depth } = mesh.geometry.parameters;
+        expect(width).toBeGreaterThan(0);
+        expect(height).toBeGreaterThan(0);
+        expect(depth).toBeGreaterThan(0);
+      }
+      if (!mesh.geometry.boundingBox) {
+        mesh.geometry.computeBoundingBox();
+      }
+      const bounds = mesh.geometry.boundingBox!;
+      expect(bounds.max.x - bounds.min.x).toBeGreaterThan(0);
+      expect(bounds.max.y - bounds.min.y).toBeGreaterThan(0);
+      expect(bounds.max.z - bounds.min.z).toBeGreaterThan(0);
     }
   }
 
@@ -226,6 +237,12 @@ describe('WindowPreview3dComponent', () => {
     expect(state.windowGroup).toBeNull();
     expect(state.geometryDisposables.size).toBe(0);
     expect(state.materialDisposables.size).toBe(0);
+    expect(state.frameMaterial).toBeNull();
+    expect(state.mullionMaterial).toBeNull();
+    expect(state.glassMaterial).toBeNull();
+    expect(state.handleMaterial).toBeNull();
+    expect(state.hardwareAccentMaterial).toBeNull();
+    expect(state.sealMaterial).toBeNull();
     expect(fakeEnvironments[0].disposeSpy).toHaveBeenCalledTimes(1);
     expect(fake.disposeSpy).toHaveBeenCalledTimes(1);
     expect(fake.forceContextLossSpy).toHaveBeenCalledTimes(1);
@@ -298,33 +315,51 @@ describe('WindowPreview3dComponent', () => {
     expect(pmremDisposeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('builds complete sliding window assembly with outer frame, dual tracks, overlapping sashes, meeting stile, glass panes and metallic handles', async () => {
+  it('builds complete sliding window assembly with outer frame, dual tracks, overlapping sashes, meeting stile, glass panes, bevelled finishing and hardware', async () => {
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
     const group = state.windowGroup!;
 
-    expectPositiveBoxGeometries(group);
+    expectPositiveMeshGeometries(group);
     expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
     expect(state.materialDisposables.size).toBe(EXPECTED_PERSISTENT_MATERIAL_COUNT);
 
-    // Outer frame + inner jamb reveals
+    // Outer frame + inner jamb reveals + bevelled perimeter trims & corner joints
     const horizontalMembers = group.children.filter((c) => c.name === 'frame-horizontal');
     const verticalMembers = group.children.filter((c) => c.name === 'frame-vertical');
     const jambReveals = group.children.filter((c) => c.name === 'frame-jamb-reveal');
+    const bevelHorizontal = group.children.filter((c) => c.name === 'frame-bevel-horizontal');
+    const bevelVertical = group.children.filter((c) => c.name === 'frame-bevel-vertical');
+    const frameCorners = group.children.filter((c) => c.name === 'frame-corner-joint');
+    const innerLips = group.children.filter((c) => c.name === 'frame-inner-lip');
     expect(horizontalMembers).toHaveLength(2);
     expect(verticalMembers).toHaveLength(2);
     expect(jambReveals).toHaveLength(2);
+    expect(bevelHorizontal).toHaveLength(4);
+    expect(bevelVertical).toHaveLength(4);
+    expect(frameCorners).toHaveLength(8);
+    expect(innerLips).toHaveLength(8);
+    expect((bevelHorizontal[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect((frameCorners[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
     expect(
       (horizontalMembers[0] as THREE.Mesh<THREE.BoxGeometry>).geometry.parameters.depth,
     ).toBeCloseTo(0.088, 5);
 
-    // Top and bottom dual-channel tracks
+    // Top and bottom dual-channel tracks with metallic runner caps and sill drainage slots
     const trackBottom = group.getObjectByName('track-bottom') as THREE.Group;
     const trackTop = group.getObjectByName('track-top') as THREE.Group;
     expect(trackBottom).toBeInstanceOf(THREE.Group);
     expect(trackTop).toBeInstanceOf(THREE.Group);
     expect(trackBottom.children.filter((c) => c.name === 'track-bottom-rib')).toHaveLength(3);
     expect(trackTop.children.filter((c) => c.name === 'track-top-rib')).toHaveLength(3);
+    const bottomRunners = trackBottom.children.filter((c) => c.name === 'track-bottom-runner');
+    const topRunners = trackTop.children.filter((c) => c.name === 'track-top-runner');
+    const drainSlots = trackBottom.children.filter((c) => c.name === 'track-drain-slot');
+    expect(bottomRunners).toHaveLength(2);
+    expect(topRunners).toHaveLength(2);
+    expect((bottomRunners[0] as THREE.Mesh).material).toBe(state.handleMaterial);
+    expect(drainSlots).toHaveLength(2);
+    expect((drainSlots[0] as THREE.Mesh).material).toBe(state.sealMaterial);
 
     // Two distinct sliding sashes aligned on rear and front tracks with central overlap
     const sashBack = group.getObjectByName('sash-back') as THREE.Group;
@@ -343,11 +378,27 @@ describe('WindowPreview3dComponent', () => {
     const frontLeftEdge = sashFront.position.x - frontRail.geometry.parameters.width / 2;
     expect(backRightEdge - frontLeftEdge).toBeCloseTo(0.024, 5);
 
-    // Central meeting stile interlock bridging the two sashes
+    // Sash corner joints, bevelled glazing beads and EPDM gaskets
+    expect(sashFront.children.filter((c) => c.name === 'sash-corner-joint')).toHaveLength(8);
+    const frontBeads = sashFront.children.filter((c) => c.name === 'sash-bevel-bead');
+    const frontGaskets = sashFront.children.filter((c) => c.name === 'glazing-gasket');
+    expect(frontBeads).toHaveLength(8);
+    expect((frontBeads[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(frontGaskets).toHaveLength(4);
+    expect((frontGaskets[0] as THREE.Mesh).material).toBe(state.sealMaterial);
+
+    // Central meeting stile interlock, weatherseals and end caps
     const meetingStile = group.getObjectByName('meeting-stile') as THREE.Mesh<THREE.BoxGeometry>;
     expect(meetingStile).toBeInstanceOf(THREE.Mesh);
     expect(meetingStile.position.x).toBe(0);
     expect(meetingStile.position.z).toBe(0);
+    const meetingSeals = group.children.filter((c) => c.name === 'meeting-stile-seal');
+    const meetingCaps = group.children.filter((c) => c.name === 'meeting-stile-cap');
+    expect(meetingSeals).toHaveLength(2);
+    expect((meetingSeals[0] as THREE.Mesh).material).toBe(state.sealMaterial);
+    expect(meetingCaps).toHaveLength(2);
+    expect((meetingCaps[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect((meetingCaps[0] as THREE.Mesh).material).toBe(state.hardwareAccentMaterial);
 
     // Glass panes recessed inside each sash on separate Z tracks
     const backPane = sashBack.getObjectByName('glass-pane') as THREE.Mesh<THREE.BoxGeometry>;
@@ -358,18 +409,102 @@ describe('WindowPreview3dComponent', () => {
     expect(backPane.position.z).toBe(0);
     expect(frontPane.position.z).toBe(0);
 
-    // Handles on both sashes using metallic handleMaterial
+    // Detailed bevelled handles with mounting fasteners, cylindrical standoffs and accent inlays
     const backHandle = sashBack.getObjectByName('sash-handle') as THREE.Group;
     const frontHandle = sashFront.getObjectByName('sash-handle') as THREE.Group;
     expect(backHandle).toBeInstanceOf(THREE.Group);
     expect(frontHandle).toBeInstanceOf(THREE.Group);
     expect(backHandle.position.x).toBeLessThan(0);
     expect(frontHandle.position.x).toBeGreaterThan(0);
-    const backGrip = backHandle.getObjectByName('handle-grip') as THREE.Mesh<THREE.BoxGeometry>;
-    const frontGrip = frontHandle.getObjectByName('handle-grip') as THREE.Mesh<THREE.BoxGeometry>;
-    expect(backGrip.material).toBe(state.handleMaterial);
+    const frontPlate = frontHandle.getObjectByName('handle-plate') as THREE.Mesh;
+    const frontGrip = frontHandle.getObjectByName('handle-grip') as THREE.Mesh;
+    const frontInlay = frontHandle.getObjectByName('handle-inlay') as THREE.Mesh;
+    const frontStandoffs = frontHandle.children.filter((c) => c.name === 'handle-standoff');
+    const frontFasteners = frontHandle.children.filter((c) => c.name === 'handle-fastener');
+    expect(frontPlate.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(frontGrip.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
     expect(frontGrip.material).toBe(state.handleMaterial);
-    expect(state.handleMaterial!.metalness).toBeGreaterThan(0.8);
+    expect(frontInlay.material).toBe(state.hardwareAccentMaterial);
+    expect(frontStandoffs).toHaveLength(2);
+    expect((frontStandoffs[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.CylinderGeometry);
+    expect(frontFasteners).toHaveLength(2);
+    expect((frontFasteners[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.CylinderGeometry);
+    expect((frontFasteners[0] as THREE.Mesh).material).toBe(state.hardwareAccentMaterial);
+    expect(state.handleMaterial!.metalness).toBeGreaterThanOrEqual(0.9);
+    expect(state.handleMaterial!.roughness).toBeLessThanOrEqual(0.2);
+
+    // Central sash lock mechanism on front meeting stile + keeper strike on back sash
+    const sashLock = sashFront.getObjectByName('sash-lock') as THREE.Group;
+    const lockKeeper = sashBack.getObjectByName('lock-keeper') as THREE.Mesh;
+    expect(sashLock).toBeInstanceOf(THREE.Group);
+    expect(sashLock.position.x).toBeLessThan(0);
+    expect(lockKeeper).toBeInstanceOf(THREE.Mesh);
+    expect(lockKeeper.position.x).toBeGreaterThan(0);
+    expect(lockKeeper.material).toBe(state.hardwareAccentMaterial);
+
+    const lockPlate = sashLock.getObjectByName('lock-plate') as THREE.Mesh;
+    const lockCylinder = sashLock.getObjectByName('lock-cylinder') as THREE.Mesh;
+    const lockLever = sashLock.getObjectByName('lock-lever') as THREE.Mesh;
+    const lockFasteners = sashLock.children.filter((c) => c.name === 'lock-fastener');
+    expect(lockPlate.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(lockPlate.material).toBe(state.handleMaterial);
+    expect(lockCylinder.geometry).toBeInstanceOf(THREE.CylinderGeometry);
+    expect(lockCylinder.material).toBe(state.hardwareAccentMaterial);
+    expect(lockLever.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(lockLever.material).toBe(state.handleMaterial);
+    expect(lockLever.rotation.z).not.toBe(0);
+    expect(lockFasteners).toHaveLength(2);
+  });
+
+  it('keeps pull handles and lock hardware proportional across minimum and large window heights', async () => {
+    const fixture = await setupComponent({ width: 300, height: 300 });
+    const state = getSceneState(fixture);
+
+    const getHardwareMetrics = () => {
+      const sashFront = state.windowGroup!.getObjectByName('sash-front') as THREE.Group;
+      const sashRail = sashFront.getObjectByName('sash-rail') as THREE.Mesh<THREE.BoxGeometry>;
+      const pane = sashFront.getObjectByName('glass-pane') as THREE.Mesh<THREE.BoxGeometry>;
+      const handlePlate = sashFront
+        .getObjectByName('sash-handle')!
+        .getObjectByName('handle-plate') as THREE.Mesh;
+      const lockPlate = sashFront
+        .getObjectByName('sash-lock')!
+        .getObjectByName('lock-plate') as THREE.Mesh;
+
+      if (!handlePlate.geometry.boundingBox) {
+        handlePlate.geometry.computeBoundingBox();
+      }
+      if (!lockPlate.geometry.boundingBox) {
+        lockPlate.geometry.computeBoundingBox();
+      }
+      const handleBounds = handlePlate.geometry.boundingBox!;
+      const lockBounds = lockPlate.geometry.boundingBox!;
+
+      return {
+        sashInnerHeight: pane.geometry.parameters.height,
+        handleHeight: handleBounds.max.y - handleBounds.min.y,
+        lockHeight: lockBounds.max.y - lockBounds.min.y,
+        sashWidth: sashRail.geometry.parameters.width,
+      };
+    };
+
+    const minMetrics = getHardwareMetrics();
+    expect(minMetrics.handleHeight).toBeCloseTo(0.055, 3);
+    expect(minMetrics.lockHeight).toBeCloseTo(0.036, 3);
+    expect(minMetrics.handleHeight).toBeLessThan(minMetrics.sashInnerHeight);
+    expect(minMetrics.lockHeight).toBeLessThan(minMetrics.sashInnerHeight);
+
+    fixture.componentRef.setInput('width', 2400);
+    fixture.componentRef.setInput('height', 1600);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const largeMetrics = getHardwareMetrics();
+    expect(largeMetrics.handleHeight).toBeGreaterThan(minMetrics.handleHeight);
+    expect(largeMetrics.lockHeight).toBeGreaterThan(minMetrics.lockHeight);
+    expect(largeMetrics.handleHeight).toBeCloseTo(0.15, 3);
+    expect(largeMetrics.lockHeight).toBeCloseTo(0.068, 3);
+    expect(largeMetrics.handleHeight).toBeLessThan(largeMetrics.sashInnerHeight);
   });
 
   it('positions camera at an angled perspective and configures OrbitControls with damping and safe bounds', async () => {
@@ -402,7 +537,7 @@ describe('WindowPreview3dComponent', () => {
     });
     const state = getSceneState(fixture);
 
-    expectPositiveBoxGeometries(state.windowGroup!);
+    expectPositiveMeshGeometries(state.windowGroup!);
     const horizontal = state.windowGroup!.children.find(
       (c) => c.name === 'frame-horizontal',
     ) as THREE.Mesh<THREE.BoxGeometry>;
@@ -515,7 +650,7 @@ describe('WindowPreview3dComponent', () => {
       expect(state.geometryDisposables.has(oldGeometry)).toBe(false);
     }
 
-    expectPositiveBoxGeometries(state.windowGroup!);
+    expectPositiveMeshGeometries(state.windowGroup!);
     const horizontal = state.windowGroup!.children.find(
       (c) => c.name === 'frame-horizontal',
     ) as THREE.Mesh<THREE.BoxGeometry>;
@@ -574,7 +709,7 @@ describe('WindowPreview3dComponent', () => {
       fixture.detectChanges();
       await fixture.whenStable();
 
-      expectPositiveBoxGeometries(state.windowGroup!);
+      expectPositiveMeshGeometries(state.windowGroup!);
       const horizontal = state.windowGroup!.children.find(
         (c) => c.name === 'frame-horizontal',
       ) as THREE.Mesh<THREE.BoxGeometry>;
@@ -593,10 +728,14 @@ describe('WindowPreview3dComponent', () => {
       color: 0x3b4148,
       metalness: 0.25,
       roughness: 0.48,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.36,
       envMapIntensity: 0.85,
       mullionColor: 0x474e56,
       mullionMetalness: 0.35,
       mullionRoughness: 0.42,
+      mullionClearcoat: 0.2,
+      mullionClearcoatRoughness: 0.32,
       mullionEnvMapIntensity: 0.9,
     },
     {
@@ -604,10 +743,14 @@ describe('WindowPreview3dComponent', () => {
       color: 0xeef1f5,
       metalness: 0.04,
       roughness: 0.36,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.24,
       envMapIntensity: 0.65,
       mullionColor: 0xe2e6ec,
       mullionMetalness: 0.06,
       mullionRoughness: 0.34,
+      mullionClearcoat: 0.24,
+      mullionClearcoatRoughness: 0.26,
       mullionEnvMapIntensity: 0.7,
     },
     {
@@ -615,10 +758,14 @@ describe('WindowPreview3dComponent', () => {
       color: 0x16181d,
       metalness: 0.22,
       roughness: 0.42,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.34,
       envMapIntensity: 0.9,
       mullionColor: 0x22262e,
       mullionMetalness: 0.3,
       mullionRoughness: 0.38,
+      mullionClearcoat: 0.22,
+      mullionClearcoatRoughness: 0.3,
       mullionEnvMapIntensity: 0.95,
     },
     {
@@ -626,10 +773,14 @@ describe('WindowPreview3dComponent', () => {
       color: 0x98a1a8,
       metalness: 0.78,
       roughness: 0.28,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.22,
       envMapIntensity: 1.1,
       mullionColor: 0xa6afb6,
       mullionMetalness: 0.82,
       mullionRoughness: 0.26,
+      mullionClearcoat: 0.18,
+      mullionClearcoatRoughness: 0.2,
       mullionEnvMapIntensity: 1.15,
     },
     {
@@ -637,10 +788,14 @@ describe('WindowPreview3dComponent', () => {
       color: 0xa9743f,
       metalness: 0.02,
       roughness: 0.62,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.52,
       envMapIntensity: 0.55,
       mullionColor: 0x996736,
       mullionMetalness: 0.03,
       mullionRoughness: 0.58,
+      mullionClearcoat: 0.08,
+      mullionClearcoatRoughness: 0.5,
       mullionEnvMapIntensity: 0.55,
     },
   ])(
@@ -650,10 +805,14 @@ describe('WindowPreview3dComponent', () => {
       color,
       metalness,
       roughness,
+      clearcoat,
+      clearcoatRoughness,
       envMapIntensity,
       mullionColor,
       mullionMetalness,
       mullionRoughness,
+      mullionClearcoat,
+      mullionClearcoatRoughness,
       mullionEnvMapIntensity,
     }) => {
       const fixture = await setupComponent();
@@ -678,11 +837,15 @@ describe('WindowPreview3dComponent', () => {
       expect(state.frameMaterial!.color.getHex()).toBe(color);
       expect(state.frameMaterial!.metalness).toBeCloseTo(metalness, 3);
       expect(state.frameMaterial!.roughness).toBeCloseTo(roughness, 3);
+      expect(state.frameMaterial!.clearcoat).toBeCloseTo(clearcoat, 3);
+      expect(state.frameMaterial!.clearcoatRoughness).toBeCloseTo(clearcoatRoughness, 3);
       expect(state.frameMaterial!.envMapIntensity).toBeCloseTo(envMapIntensity, 3);
 
       expect(state.mullionMaterial!.color.getHex()).toBe(mullionColor);
       expect(state.mullionMaterial!.metalness).toBeCloseTo(mullionMetalness, 3);
       expect(state.mullionMaterial!.roughness).toBeCloseTo(mullionRoughness, 3);
+      expect(state.mullionMaterial!.clearcoat).toBeCloseTo(mullionClearcoat, 3);
+      expect(state.mullionMaterial!.clearcoatRoughness).toBeCloseTo(mullionClearcoatRoughness, 3);
       expect(state.mullionMaterial!.envMapIntensity).toBeCloseTo(mullionEnvMapIntensity, 3);
 
       expect([...state.geometryDisposables]).toEqual(existingGeometries);
@@ -862,6 +1025,12 @@ describe('WindowPreview3dComponent', () => {
     }
     expect(state.geometryDisposables.size).toBe(0);
     expect(state.materialDisposables.size).toBe(0);
+    expect(state.frameMaterial).toBeNull();
+    expect(state.mullionMaterial).toBeNull();
+    expect(state.glassMaterial).toBeNull();
+    expect(state.handleMaterial).toBeNull();
+    expect(state.hardwareAccentMaterial).toBeNull();
+    expect(state.sealMaterial).toBeNull();
     expect(MockResizeObserver.instances[0].disconnect).toHaveBeenCalledTimes(1);
     expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextlost', expect.any(Function));
     expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextrestored', expect.any(Function));
