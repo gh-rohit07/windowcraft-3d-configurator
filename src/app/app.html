@@ -4,9 +4,7 @@
   frameColor ('Anthracite'), glassType ('Double Glazing'),
   and the estimatedPrice getter (width * height * 0.015).
 
-  This template uses native property/event bindings only, so it compiles
-  with app.ts unchanged (no FormsModule / pipes required).
-  The two-panel window below is a temporary 2D CSS representation, not Three.js.
+  This template uses native property/event bindings only (no FormsModule / pipes).
   All styling lives in app.css.
 -->
 <section class="configurator">
@@ -50,8 +48,9 @@
           min="300"
           max="4000"
           step="10"
-          [value]="width"
-          (input)="width = +$any($event.target).value"
+          [value]="widthInput"
+          (input)="onWidthInput($any($event.target).value)"
+          (blur)="commitWidthInput()"
           aria-describedby="width-hint"
         />
         <p class="field__hint" id="width-hint">Typical range: 300–4000 mm.</p>
@@ -69,8 +68,9 @@
           min="300"
           max="3000"
           step="10"
-          [value]="height"
-          (input)="height = +$any($event.target).value"
+          [value]="heightInput"
+          (input)="onHeightInput($any($event.target).value)"
+          (blur)="commitHeightInput()"
           aria-describedby="height-hint"
         />
         <p class="field__hint" id="height-hint">Typical range: 300–3000 mm.</p>
@@ -117,6 +117,8 @@
             [attr.data-frame]="frameColor"
             [attr.data-glass]="glassType"
             [style.aspect-ratio]="width + ' / ' + height"
+            [style.--window-w]="width"
+            [style.--window-h]="height"
             role="img"
             [attr.aria-label]="
               'Preview of a two-panel sliding window, ' +
@@ -147,7 +149,12 @@
 
       <section class="preview preview--three" aria-labelledby="three-preview-title">
         <h2 class="preview__title" id="three-preview-title">3D preview</h2>
-        <app-window-preview-3d />
+        <app-window-preview-3d
+          [width]="width"
+          [height]="height"
+          [frameColor]="frameColor"
+          [glassType]="glassType"
+        />
       </section>
 
       <aside class="quote" aria-labelledby="quote-title">

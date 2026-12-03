@@ -1,0 +1,500 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  WEBGL_RENDERER_FACTORY,
+  WindowPreview3dComponent,
+} from './window-preview-3d.component';
+
+interface FakeRendererHandle {
+  renderer: THREE.WebGLRenderer;
+  renderSpy: ReturnType<typeof vi.fn>;
+  disposeSpy: ReturnType<typeof vi.fn>;
+  forceContextLossSpy: ReturnType<typeof vi.fn>;
+}
+
+interface PreviewInternalState {
+  scene: THREE.Scene | null;
+  camera: THREE.PerspectiveCamera | null;
+  windowGroup: THREE.Group | null;
+  frameMaterial: THREE.MeshStandardMaterial | null;
+  mullionMaterial: THREE.MeshStandardMaterial | null;
+  glassMaterial: THREE.MeshPhysicalMaterial | null;
+  geometryDisposables: Set<THREE.BufferGeometry>;
+  materialDisposables: Set<THREE.Material>;
+  unavailable: () => boolean;
+}
+
+function createFakeRenderer(): FakeRendererHandle {
+  const renderSpy = vi.fn();
+  const disposeSpy = vi.fn();
+  const forceContextLossSpy = vi.fn();
+
+  const renderer = {
+    outputColorSpace: THREE.SRGBColorSpace,
+    setPixelRatio: vi.fn(),
+    setSize: vi.fn(),
+    render: renderSpy,
+    dispose: disposeSpy,
+    forceContextLoss: forceContextLossSpy,
+  } as unknown as THREE.WebGLRenderer;
+
+  return { renderer, renderSpy, disposeSpy, forceContextLossSpy };
+}
+
+class MockResizeObserver {
+  static instances: MockResizeObserver[] = [];
+  observe = vi.fn();
+  disconnect = vi.fn();
+  unobserve = vi.fn();
+
+  constructor() {
+    MockResizeObserver.instances.push(this);
+  }
+}
+
+describe('WindowPreview3dComponent', () => {
+  let fake: FakeRendererHandle;
+  let originalResizeObserver: typeof ResizeObserver;
+
+  beforeEach(() => {
+    MockResizeObserver.instances = [];
+    originalResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    fake = createFakeRenderer();
+  });
+
+  afterEach(() => {
+    globalThis.ResizeObserver = originalResizeObserver;
+    vi.restoreAllMocks();
+  });
+
+  async function setupComponent(
+    initialInputs?: Partial<{
+      width: number;
+      height: number;
+      frameColor: string;
+      glassType: string;
+    }>,
+    containerSize: { width: number; height: number } = { width: 600, height: 320 },
+  ): Promise<ComponentFixture<WindowPreview3dComponent>> {
+    await TestBed.configureTestingModule({
+      imports: [WindowPreview3dComponent],
+      providers: [
+        {
+          provide: WEBGL_RENDERER_FACTORY,
+          useValue: () => fake.renderer,
+        },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(WindowPreview3dComponent);
+    const container = fixture.nativeElement.querySelector('.preview-container') as HTMLDivElement;
+    Object.defineProperty(container, 'clientWidth', {
+      configurable: true,
+      value: containerSize.width,
+    });
+    Object.defineProperty(container, 'clientHeight', {
+      configurable: true,
+      value: containerSize.height,
+    });
+
+    if (initialInputs?.width !== undefined) {
+      fixture.componentRef.setInput('width', initialInputs.width);
+    }
+    if (initialInputs?.height !== undefined) {
+      fixture.componentRef.setInput('height', initialInputs.height);
+    }
+    if (initialInputs?.frameColor !== undefined) {
+      fixture.componentRef.setInput('frameColor', initialInputs.frameColor);
+    }
+    if (initialInputs?.glassType !== undefined) {
+      fixture.componentRef.setInput('glassType', initialInputs.glassType);
+    }
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture;
+  }
+
+  function getSceneState(fixture: ComponentFixture<WindowPreview3dComponent>): PreviewInternalState {
+    return fixture.componentInstance as unknown as PreviewInternalState;
+  }
+
+  function expectPositiveBoxGeometries(group: THREE.Group): void {
+    expect(group.children.length).toBe(7);
+    for (const child of group.children) {
+      const mesh = child as THREE.Mesh<THREE.BoxGeometry>;
+      const { width, height, depth } = mesh.geometry.parameters;
+      expect(width).toBeGreaterThan(0);
+      expect(height).toBeGreaterThan(0);
+      expect(depth).toBeGreaterThan(0);
+    }
+  }
+
+  it('shows WebGL fallback UI when renderer creation fails', async () => {
+    await TestBed.configureTestingModule({
+      imports: [WindowPreview3dComponent],
+      providers: [
+        {
+          provide: WEBGL_RENDERER_FACTORY,
+          useValue: () => {
+            throw new Error('No WebGL');
+          },
+        },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(WindowPreview3dComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const fallback = (fixture.nativeElement as HTMLElement).querySelector('.preview-fallback');
+    expect(fallback).not.toBeNull();
+    expect(fallback?.textContent).toContain('WebGL is unavailable');
+  });
+
+  it('shows fallback UI and cleans up partially initialized resources when initialization throws after renderer creation', async () => {
+    fake.renderSpy.mockImplementation(() => {
+      throw new Error('Shader compilation error');
+    });
+
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    const fallback = (fixture.nativeElement as HTMLElement).querySelector('.preview-fallback');
+    expect(state.unavailable()).toBe(true);
+    expect(fallback).not.toBeNull();
+    expect(state.scene).toBeNull();
+    expect(state.windowGroup).toBeNull();
+    expect(state.geometryDisposables.size).toBe(0);
+    expect(state.materialDisposables.size).toBe(0);
+    expect(fake.disposeSpy).toHaveBeenCalledTimes(1);
+    expect(fake.forceContextLossSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies non-default initial inputs on Three.js initialization without duplicate creation or rendering', async () => {
+    const fixture = await setupComponent({
+      width: 2400,
+      height: 1500,
+      frameColor: 'Golden Oak',
+      glassType: 'Tinted Solar Glass',
+    });
+    const state = getSceneState(fixture);
+
+    expectPositiveBoxGeometries(state.windowGroup!);
+    const horizontal = state.windowGroup!.children.find(
+      (c) => c.name === 'frame-horizontal',
+    ) as THREE.Mesh<THREE.BoxGeometry>;
+    const vertical = state.windowGroup!.children.find(
+      (c) => c.name === 'frame-vertical',
+    ) as THREE.Mesh<THREE.BoxGeometry>;
+
+    expect(horizontal.geometry.parameters.width).toBeCloseTo(2.4, 5);
+    expect(vertical.geometry.parameters.height).toBeCloseTo(1.5 - 0.12, 5);
+    expect(state.frameMaterial!.color.getHex()).toBe(0xa9743f);
+    expect(state.glassMaterial!.color.getHex()).toBe(0x62807e);
+    expect(state.geometryDisposables.size).toBe(4);
+    expect(state.materialDisposables.size).toBe(3);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    expect(MockResizeObserver.instances).toHaveLength(1);
+  });
+
+  it('rebuilds geometry, disposes each previous BufferGeometry once, keeps materials alive, and updates camera framing on dimension changes', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    const initialCameraZ = state.camera!.position.z;
+    const oldGeometries = [...state.geometryDisposables];
+    const oldGeometrySpies = oldGeometries.map((g) => vi.spyOn(g, 'dispose'));
+    const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
+
+    expect(oldGeometries).toHaveLength(4);
+
+    fake.renderSpy.mockClear();
+    fixture.componentRef.setInput('width', 2400);
+    fixture.componentRef.setInput('height', 1600);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    for (const spy of oldGeometrySpies) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+    for (const spy of materialSpies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+
+    expect(state.geometryDisposables.size).toBe(4);
+    for (const oldGeometry of oldGeometries) {
+      expect(state.geometryDisposables.has(oldGeometry)).toBe(false);
+    }
+
+    expectPositiveBoxGeometries(state.windowGroup!);
+    const horizontal = state.windowGroup!.children.find(
+      (c) => c.name === 'frame-horizontal',
+    ) as THREE.Mesh<THREE.BoxGeometry>;
+    const vertical = state.windowGroup!.children.find(
+      (c) => c.name === 'frame-vertical',
+    ) as THREE.Mesh<THREE.BoxGeometry>;
+    const pane = state.windowGroup!.children.find(
+      (c) => c.name === 'glass-pane',
+    ) as THREE.Mesh<THREE.BoxGeometry>;
+
+    expect(horizontal.geometry.parameters.width).toBeCloseTo(2.4, 5);
+    expect(vertical.geometry.parameters.height).toBeCloseTo(1.6 - 0.12, 5);
+    expect(pane.geometry.parameters.width).toBeCloseTo((2.4 - 0.12 - 0.06) / 2 - 0.01, 5);
+    expect(state.camera!.position.z).toBeGreaterThan(initialCameraZ);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { label: 'NaN', rawWidth: Number.NaN, rawHeight: Number.NaN, expectedWidthM: 1.2, expectedHeightM: 1.0 },
+    { label: 'zero', rawWidth: 0, rawHeight: 0, expectedWidthM: 0.3, expectedHeightM: 0.3 },
+    { label: 'negative', rawWidth: -500, rawHeight: -200, expectedWidthM: 0.3, expectedHeightM: 0.3 },
+    { label: 'below minimum', rawWidth: 150, rawHeight: 250, expectedWidthM: 0.3, expectedHeightM: 0.3 },
+    { label: 'above maximum', rawWidth: 5000, rawHeight: 4500, expectedWidthM: 4.0, expectedHeightM: 3.0 },
+  ])(
+    'sanitizes $label dimensions and produces strictly positive BoxGeometries',
+    async ({ rawWidth, rawHeight, expectedWidthM, expectedHeightM }) => {
+      const fixture = await setupComponent();
+      const state = getSceneState(fixture);
+
+      fixture.componentRef.setInput('width', rawWidth);
+      fixture.componentRef.setInput('height', rawHeight);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expectPositiveBoxGeometries(state.windowGroup!);
+      const horizontal = state.windowGroup!.children.find(
+        (c) => c.name === 'frame-horizontal',
+      ) as THREE.Mesh<THREE.BoxGeometry>;
+      const vertical = state.windowGroup!.children.find(
+        (c) => c.name === 'frame-vertical',
+      ) as THREE.Mesh<THREE.BoxGeometry>;
+
+      expect(horizontal.geometry.parameters.width).toBeCloseTo(expectedWidthM, 5);
+      expect(vertical.geometry.parameters.height).toBeCloseTo(expectedHeightM - 0.12, 5);
+    },
+  );
+
+  it.each([
+    {
+      name: 'Anthracite',
+      color: 0x3b4148,
+      metalness: 0.35,
+      roughness: 0.5,
+      mullionColor: 0x4a5158,
+      mullionMetalness: 0.45,
+      mullionRoughness: 0.45,
+    },
+    {
+      name: 'White',
+      color: 0xeef1f5,
+      metalness: 0.1,
+      roughness: 0.4,
+      mullionColor: 0xe3e7ed,
+      mullionMetalness: 0.15,
+      mullionRoughness: 0.38,
+    },
+    {
+      name: 'Jet Black',
+      color: 0x16181d,
+      metalness: 0.3,
+      roughness: 0.45,
+      mullionColor: 0x22262e,
+      mullionMetalness: 0.4,
+      mullionRoughness: 0.42,
+    },
+    {
+      name: 'Aluminium Grey',
+      color: 0x98a1a8,
+      metalness: 0.6,
+      roughness: 0.35,
+      mullionColor: 0xa6afb6,
+      mullionMetalness: 0.65,
+      mullionRoughness: 0.32,
+    },
+    {
+      name: 'Golden Oak',
+      color: 0xa9743f,
+      metalness: 0.05,
+      roughness: 0.65,
+      mullionColor: 0x996736,
+      mullionMetalness: 0.08,
+      mullionRoughness: 0.6,
+    },
+  ])(
+    'updates existing frame and mullion materials in place for $name without rebuilding geometry',
+    async ({
+      name,
+      color,
+      metalness,
+      roughness,
+      mullionColor,
+      mullionMetalness,
+      mullionRoughness,
+    }) => {
+      const fixture = await setupComponent();
+      const state = getSceneState(fixture);
+
+      fixture.componentRef.setInput('frameColor', name === 'Anthracite' ? 'White' : 'Anthracite');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const frameMatRef = state.frameMaterial;
+      const mullionMatRef = state.mullionMaterial;
+      const existingGeometries = [...state.geometryDisposables];
+      const geometryDisposeSpies = existingGeometries.map((g) => vi.spyOn(g, 'dispose'));
+
+      fake.renderSpy.mockClear();
+      fixture.componentRef.setInput('frameColor', name);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(state.frameMaterial).toBe(frameMatRef);
+      expect(state.mullionMaterial).toBe(mullionMatRef);
+      expect(state.frameMaterial!.color.getHex()).toBe(color);
+      expect(state.frameMaterial!.metalness).toBeCloseTo(metalness, 3);
+      expect(state.frameMaterial!.roughness).toBeCloseTo(roughness, 3);
+
+      expect(state.mullionMaterial!.color.getHex()).toBe(mullionColor);
+      expect(state.mullionMaterial!.metalness).toBeCloseTo(mullionMetalness, 3);
+      expect(state.mullionMaterial!.roughness).toBeCloseTo(mullionRoughness, 3);
+
+      expect([...state.geometryDisposables]).toEqual(existingGeometries);
+      for (const spy of geometryDisposeSpies) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+      expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    {
+      name: 'Double Glazing',
+      color: 0xa8c4da,
+      opacity: 0.32,
+      roughness: 0.08,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+    },
+    {
+      name: 'Triple Glazing',
+      color: 0x8fb8d0,
+      opacity: 0.42,
+      roughness: 0.07,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+    },
+    {
+      name: 'Laminated Safety Glass',
+      color: 0xd6e6f0,
+      opacity: 0.48,
+      roughness: 0.18,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+    },
+    {
+      name: 'Tinted Solar Glass',
+      color: 0x62807e,
+      opacity: 0.62,
+      roughness: 0.06,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+    },
+  ])(
+    'updates existing glass material properties in place for $name without rebuilding geometry',
+    async ({ name, color, opacity, roughness, clearcoat, clearcoatRoughness }) => {
+      const fixture = await setupComponent();
+      const state = getSceneState(fixture);
+
+      fixture.componentRef.setInput(
+        'glassType',
+        name === 'Double Glazing' ? 'Tinted Solar Glass' : 'Double Glazing',
+      );
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const glassMatRef = state.glassMaterial;
+      const existingGeometries = [...state.geometryDisposables];
+      const geometryDisposeSpies = existingGeometries.map((g) => vi.spyOn(g, 'dispose'));
+
+      fake.renderSpy.mockClear();
+      fixture.componentRef.setInput('glassType', name);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(state.glassMaterial).toBe(glassMatRef);
+      expect(state.glassMaterial!.color.getHex()).toBe(color);
+      expect(state.glassMaterial!.opacity).toBeCloseTo(opacity, 3);
+      expect(state.glassMaterial!.roughness).toBeCloseTo(roughness, 3);
+      expect(state.glassMaterial!.clearcoat).toBeCloseTo(clearcoat, 3);
+      expect(state.glassMaterial!.clearcoatRoughness).toBeCloseTo(clearcoatRoughness, 3);
+
+      expect([...state.geometryDisposables]).toEqual(existingGeometries);
+      for (const spy of geometryDisposeSpies) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+      expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('handles webglcontextlost and webglcontextrestored without duplicating listeners or resources', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+    const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
+    const addListenerSpy = vi.spyOn(canvas, 'addEventListener');
+    const geometryCountBefore = state.geometryDisposables.size;
+    const materialCountBefore = state.materialDisposables.size;
+
+    const lostEvent = new Event('webglcontextlost', { cancelable: true });
+    canvas.dispatchEvent(lostEvent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(lostEvent.defaultPrevented).toBe(true);
+    expect(state.unavailable()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.preview-fallback')).not.toBeNull();
+
+    fake.renderSpy.mockClear();
+    fixture.componentRef.setInput('frameColor', 'White');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(state.unavailable()).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.preview-fallback')).toBeNull();
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    expect(addListenerSpy).not.toHaveBeenCalled();
+    expect(state.geometryDisposables.size).toBe(geometryCountBefore);
+    expect(state.materialDisposables.size).toBe(materialCountBefore);
+    expect(MockResizeObserver.instances).toHaveLength(1);
+  });
+
+  it('disposes all tracked geometries, materials, observers, listeners and renderer on destroy', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+    const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
+    const removeListenerSpy = vi.spyOn(canvas, 'removeEventListener');
+
+    const geometrySpies = [...state.geometryDisposables].map((g) => vi.spyOn(g, 'dispose'));
+    const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
+
+    fixture.destroy();
+
+    for (const spy of [...geometrySpies, ...materialSpies]) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+    expect(state.geometryDisposables.size).toBe(0);
+    expect(state.materialDisposables.size).toBe(0);
+    expect(MockResizeObserver.instances[0].disconnect).toHaveBeenCalledTimes(1);
+    expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextlost', expect.any(Function));
+    expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextrestored', expect.any(Function));
+    expect(fake.disposeSpy).toHaveBeenCalledTimes(1);
+    expect(fake.forceContextLossSpy).toHaveBeenCalledTimes(1);
+  });
+});

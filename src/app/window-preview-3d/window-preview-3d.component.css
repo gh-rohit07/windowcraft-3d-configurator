@@ -1,3 +1,4 @@
+
 :host {
   display: block;
 }
@@ -9,7 +10,7 @@
   min-height: 240px;
   overflow: hidden;
   border-radius: 8px;
-  background: #e9ecef;
+  background: #eef1f6;
 }
 
 .preview-canvas {
@@ -27,5 +28,6 @@
   margin: 0;
   padding: 1rem;
   color: #5a6472;
+  font-size: 0.85rem;
   text-align: center;
 }

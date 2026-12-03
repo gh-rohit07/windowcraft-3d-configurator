@@ -87,6 +87,7 @@
 
 .stage-column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(16px, 2.2vw, 24px);
 }
 
@@ -183,6 +184,7 @@
 
 .preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin: 0;
   padding: clamp(16px, 2vw, 24px);
@@ -202,8 +204,12 @@
 }
 
 .preview__stage {
+  container-type: size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
+  width: 100%;
   height: clamp(240px, 40vw, 360px);
   padding: 18px;
   overflow: hidden;
@@ -217,14 +223,19 @@
   --frame: #3b4148;
   --frame-edge: rgba(0, 0, 0, 0.38);
   --glass: linear-gradient(160deg, #d3e9f4, #f0f8fc 52%, #c6e0ee);
+  --ratio-w: var(--window-w, 1200);
+  --ratio-h: var(--window-h, 1000);
+  --win-w: min(100cqi, calc(100cqb * var(--ratio-w) / var(--ratio-h)));
+  --win-h: min(100cqb, calc(100cqi * var(--ratio-h) / var(--ratio-w)));
 
   position: relative;
   display: flex;
-  gap: 8px;
-  height: 100%;
-  width: auto;
-  max-width: 100%;
-  padding: 12px;
+  gap: min(8px, calc(0.08 * var(--win-w)));
+  width: var(--win-w);
+  height: var(--win-h);
+  min-width: 0;
+  min-height: 0;
+  padding: min(12px, calc(0.14 * var(--win-h))) min(12px, calc(0.1 * var(--win-w)));
   background: var(--frame);
   border-radius: 6px;
   box-shadow:
@@ -237,8 +248,9 @@
   position: relative;
   flex: 1 1 0;
   min-width: 0;
+  min-height: 0;
   display: flex;
-  padding: 9px;
+  padding: min(9px, calc(0.11 * var(--win-h))) min(9px, calc(0.08 * var(--win-w)));
   background: var(--frame);
   border-radius: 3px;
   box-shadow: inset 0 0 0 1px var(--frame-edge);
@@ -280,7 +292,7 @@
 .sash__handle {
   position: absolute;
   top: 50%;
-  width: 6px;
+  width: min(6px, calc(0.05 * var(--win-w)));
   height: 32%;
   max-height: 40px;
   transform: translateY(-50%);
@@ -290,11 +302,11 @@
 }
 
 .sash--fixed .sash__handle {
-  right: 2px;
+  right: min(2px, calc(0.015 * var(--win-w)));
 }
 
 .sash--sliding .sash__handle {
-  left: 2px;
+  left: min(2px, calc(0.015 * var(--win-w)));
 }
 
 /* Frame colour driven by [attr.data-frame] */

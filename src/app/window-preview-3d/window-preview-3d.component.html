@@ -1,6 +1,16 @@
+
 <div #container class="preview-container">
+  <canvas
+    #canvas
+    class="preview-canvas"
+    role="img"
+    aria-label="3D preview of the window frame"
+  ></canvas>
+
   @if (unavailable()) {
-    <p class="preview-fallback" role="status">3D preview is unavailable in this browser.</p>
+    <p class="preview-fallback" role="status">
+      The 3D preview could not start because WebGL is unavailable in this browser.
+      Your configuration is unaffected.
+    </p>
   }
-  <canvas #canvas class="preview-canvas" aria-label="3D window preview"></canvas>
 </div>
