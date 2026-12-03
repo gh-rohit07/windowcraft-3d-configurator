@@ -35,6 +35,7 @@ interface PreviewInternalState {
   hardwareAccentMaterial: THREE.MeshStandardMaterial | null;
   sealMaterial: THREE.MeshStandardMaterial | null;
   geometryDisposables: Set<THREE.BufferGeometry>;
+  instancedMeshDisposables: Set<THREE.InstancedMesh>;
   materialDisposables: Set<THREE.Material>;
   staticGeometries: Record<string, THREE.BufferGeometry> | null;
   widthGeometryCache: Record<string, unknown> | null;
@@ -44,12 +45,19 @@ interface PreviewInternalState {
   paneGeometryCache: Record<string, unknown> | null;
   animationFrameId: number | null;
   handleAnimationFrame: FrameRequestCallback;
+  hasInitialFraming: boolean;
+  hasCustomZoom: boolean;
   requestRender: () => void;
+  resetCameraFraming: () => void;
   unavailable: () => boolean;
 }
 
 const EXPECTED_SHARED_GEOMETRY_COUNT = 32;
 const EXPECTED_PERSISTENT_MATERIAL_COUNT = 6;
+const EXPECTED_DRAW_CALL_MESH_COUNT = 49;
+const EXPECTED_INSTANCED_MESH_COUNT = 34;
+const EXPECTED_LOGICAL_INSTANCE_COUNT = 119;
+const EXPECTED_SCENE_TRIANGLE_COUNT = 6424;
 
 function createFakeRenderer(): FakeRendererHandle {
   const renderSpy = vi.fn();
@@ -96,16 +104,43 @@ class MockResizeObserver {
   }
 }
 
+class MockIntersectionObserver {
+  static instances: MockIntersectionObserver[] = [];
+  observe = vi.fn();
+  disconnect = vi.fn();
+  unobserve = vi.fn();
+  takeRecords = vi.fn(() => []);
+  readonly root = null;
+  readonly rootMargin = '0px';
+  readonly thresholds = [0];
+
+  constructor(readonly callback: IntersectionObserverCallback) {
+    MockIntersectionObserver.instances.push(this);
+  }
+
+  trigger(isIntersecting: boolean): void {
+    this.callback(
+      [{ isIntersecting } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
 describe('WindowPreview3dComponent', () => {
   let fake: FakeRendererHandle;
   let fakeEnvironments: FakeEnvironmentHandle[];
   let environmentFactorySpy: ReturnType<typeof vi.fn>;
   let originalResizeObserver: typeof ResizeObserver;
+  let originalIntersectionObserver: typeof IntersectionObserver | undefined;
 
   beforeEach(() => {
     MockResizeObserver.instances = [];
+    MockIntersectionObserver.instances = [];
     originalResizeObserver = globalThis.ResizeObserver;
+    originalIntersectionObserver = globalThis.IntersectionObserver;
     globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    globalThis.IntersectionObserver =
+      MockIntersectionObserver as unknown as typeof IntersectionObserver;
     fake = createFakeRenderer();
     fakeEnvironments = [];
     environmentFactorySpy = vi.fn(() => {
@@ -117,6 +152,12 @@ describe('WindowPreview3dComponent', () => {
 
   afterEach(() => {
     globalThis.ResizeObserver = originalResizeObserver;
+    if (originalIntersectionObserver === undefined) {
+      delete (globalThis as { IntersectionObserver?: typeof IntersectionObserver })
+        .IntersectionObserver;
+    } else {
+      globalThis.IntersectionObserver = originalIntersectionObserver;
+    }
     vi.restoreAllMocks();
   });
 
@@ -224,9 +265,46 @@ describe('WindowPreview3dComponent', () => {
     return meshes;
   }
 
+  function countLogicalInstances(group: THREE.Group): number {
+    return collectMeshes(group).reduce(
+      (sum, mesh) => sum + (mesh instanceof THREE.InstancedMesh ? mesh.count : 1),
+      0,
+    );
+  }
+
+  function countSceneTriangles(group: THREE.Group): number {
+    return collectMeshes(group).reduce((sum, mesh) => {
+      const trisPerInstance = mesh.geometry.index
+        ? mesh.geometry.index.count / 3
+        : mesh.geometry.attributes['position'].count / 3;
+      const instances = mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+      return sum + trisPerInstance * instances;
+    }, 0);
+  }
+
+  function expandWorldBoxes(obj: THREE.Object3D): THREE.Box3[] {
+    if (obj instanceof THREE.InstancedMesh) {
+      if (!obj.geometry.boundingBox) {
+        obj.geometry.computeBoundingBox();
+      }
+      const localBox = obj.geometry.boundingBox!;
+      const instanceMatrix = new THREE.Matrix4();
+      const worldMatrix = new THREE.Matrix4();
+      const boxes: THREE.Box3[] = [];
+      for (let i = 0; i < obj.count; i += 1) {
+        obj.getMatrixAt(i, instanceMatrix);
+        worldMatrix.multiplyMatrices(obj.matrixWorld, instanceMatrix);
+        boxes.push(localBox.clone().applyMatrix4(worldMatrix));
+      }
+      return boxes;
+    }
+    return [new THREE.Box3().setFromObject(obj)];
+  }
+
   function expectPositiveMeshGeometries(group: THREE.Group): void {
     const meshes = collectMeshes(group);
-    expect(meshes.length).toBeGreaterThanOrEqual(100);
+    expect(meshes).toHaveLength(EXPECTED_DRAW_CALL_MESH_COUNT);
+    expect(countLogicalInstances(group)).toBe(EXPECTED_LOGICAL_INSTANCE_COUNT);
     for (const mesh of meshes) {
       if (mesh.geometry instanceof THREE.BoxGeometry) {
         const { width, height, depth } = mesh.geometry.parameters;
@@ -361,51 +439,81 @@ describe('WindowPreview3dComponent', () => {
     expect(pmremDisposeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('builds complete sliding window assembly with outer frame, dual tracks, overlapping sashes, meeting stile, glass panes, bevelled finishing and hardware', async () => {
+  it('builds complete sliding window assembly with instanced finishing/hardware, reduced triangles and preserved structure', async () => {
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
     const group = state.windowGroup!;
 
     expectPositiveMeshGeometries(group);
     expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+    expect(state.instancedMeshDisposables.size).toBe(EXPECTED_INSTANCED_MESH_COUNT);
     expect(state.materialDisposables.size).toBe(EXPECTED_PERSISTENT_MATERIAL_COUNT);
+    expect(countSceneTriangles(group)).toBe(EXPECTED_SCENE_TRIANGLE_COUNT);
 
     // Outer frame + inner jamb reveals + bevelled perimeter trims & corner joints
-    const horizontalMembers = group.children.filter((c) => c.name === 'frame-horizontal');
-    const verticalMembers = group.children.filter((c) => c.name === 'frame-vertical');
-    const jambReveals = group.children.filter((c) => c.name === 'frame-jamb-reveal');
-    const bevelHorizontal = group.children.filter((c) => c.name === 'frame-bevel-horizontal');
-    const bevelVertical = group.children.filter((c) => c.name === 'frame-bevel-vertical');
-    const frameCorners = group.children.filter((c) => c.name === 'frame-corner-joint');
-    const innerLips = group.children.filter((c) => c.name === 'frame-inner-lip');
-    expect(horizontalMembers).toHaveLength(2);
-    expect(verticalMembers).toHaveLength(2);
-    expect(jambReveals).toHaveLength(2);
-    expect(bevelHorizontal).toHaveLength(4);
-    expect(bevelVertical).toHaveLength(4);
-    expect(frameCorners).toHaveLength(8);
-    expect(innerLips).toHaveLength(8);
-    expect((bevelHorizontal[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
-    expect((frameCorners[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
-    expect(
-      (horizontalMembers[0] as THREE.Mesh<THREE.BoxGeometry>).geometry.parameters.depth,
-    ).toBeCloseTo(0.088, 5);
+    const horizontalMembers = group.children.filter(
+      (c): c is THREE.InstancedMesh<THREE.BoxGeometry> => c.name === 'frame-horizontal',
+    );
+    const verticalMembers = group.children.filter(
+      (c): c is THREE.InstancedMesh<THREE.BoxGeometry> => c.name === 'frame-vertical',
+    );
+    const jambReveals = group.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'frame-jamb-reveal',
+    );
+    const bevelHorizontal = group.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'frame-bevel-horizontal',
+    );
+    const bevelVertical = group.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'frame-bevel-vertical',
+    );
+    const frameCorners = group.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'frame-corner-joint',
+    );
+    const innerLips = group.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'frame-inner-lip',
+    );
+    expect(horizontalMembers).toHaveLength(1);
+    expect(horizontalMembers[0]).toBeInstanceOf(THREE.InstancedMesh);
+    expect(horizontalMembers[0].count).toBe(2);
+    expect(verticalMembers).toHaveLength(1);
+    expect(verticalMembers[0].count).toBe(2);
+    expect(jambReveals).toHaveLength(1);
+    expect(jambReveals[0].count).toBe(2);
+    expect(bevelHorizontal).toHaveLength(1);
+    expect(bevelHorizontal[0].count).toBe(4);
+    expect(bevelVertical).toHaveLength(1);
+    expect(bevelVertical[0].count).toBe(4);
+    expect(frameCorners).toHaveLength(1);
+    expect(frameCorners[0].count).toBe(8);
+    expect(innerLips).toHaveLength(2);
+    expect(innerLips.reduce((sum, im) => sum + im.count, 0)).toBe(8);
+    expect(bevelHorizontal[0].geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(frameCorners[0].geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(frameCorners[0].geometry.attributes['position'].count / 3).toBe(92);
+    expect(horizontalMembers[0].geometry.parameters.depth).toBeCloseTo(0.088, 5);
 
     // Top and bottom dual-channel tracks with metallic runner caps and sill drainage slots
     const trackBottom = group.getObjectByName('track-bottom') as THREE.Group;
     const trackTop = group.getObjectByName('track-top') as THREE.Group;
     expect(trackBottom).toBeInstanceOf(THREE.Group);
     expect(trackTop).toBeInstanceOf(THREE.Group);
-    expect(trackBottom.children.filter((c) => c.name === 'track-bottom-rib')).toHaveLength(3);
-    expect(trackTop.children.filter((c) => c.name === 'track-top-rib')).toHaveLength(3);
-    const bottomRunners = trackBottom.children.filter((c) => c.name === 'track-bottom-runner');
-    const topRunners = trackTop.children.filter((c) => c.name === 'track-top-runner');
-    const drainSlots = trackBottom.children.filter((c) => c.name === 'track-drain-slot');
-    expect(bottomRunners).toHaveLength(2);
-    expect(topRunners).toHaveLength(2);
-    expect((bottomRunners[0] as THREE.Mesh).material).toBe(state.handleMaterial);
-    expect(drainSlots).toHaveLength(2);
-    expect((drainSlots[0] as THREE.Mesh).material).toBe(state.sealMaterial);
+    const bottomRibs = trackBottom.getObjectByName('track-bottom-rib') as THREE.InstancedMesh;
+    const topRibs = trackTop.getObjectByName('track-top-rib') as THREE.InstancedMesh;
+    const bottomRunners = trackBottom.getObjectByName('track-bottom-runner') as THREE.InstancedMesh;
+    const topRunners = trackTop.getObjectByName('track-top-runner') as THREE.InstancedMesh;
+    const drainSlots = trackBottom.getObjectByName('track-drain-slot') as THREE.InstancedMesh;
+    expect(bottomRibs).toBeInstanceOf(THREE.InstancedMesh);
+    expect(bottomRibs.count).toBe(3);
+    expect(topRibs).toBeInstanceOf(THREE.InstancedMesh);
+    expect(topRibs.count).toBe(3);
+    expect(bottomRunners).toBeInstanceOf(THREE.InstancedMesh);
+    expect(bottomRunners.count).toBe(2);
+    expect(topRunners).toBeInstanceOf(THREE.InstancedMesh);
+    expect(topRunners.count).toBe(2);
+    expect(bottomRunners.material).toBe(state.handleMaterial);
+    expect(drainSlots).toBeInstanceOf(THREE.InstancedMesh);
+    expect(drainSlots.count).toBe(2);
+    expect(drainSlots.material).toBe(state.sealMaterial);
 
     // Two distinct sliding sashes aligned on rear and front tracks with central overlap
     const sashBack = group.getObjectByName('sash-back') as THREE.Group;
@@ -417,34 +525,48 @@ describe('WindowPreview3dComponent', () => {
     expect(sashBack.position.x).toBeLessThan(0);
     expect(sashFront.position.x).toBeGreaterThan(0);
 
-    const backRail = sashBack.getObjectByName('sash-rail') as THREE.Mesh<THREE.BoxGeometry>;
-    const frontRail = sashFront.getObjectByName('sash-rail') as THREE.Mesh<THREE.BoxGeometry>;
+    const backRail = sashBack.getObjectByName('sash-rail') as THREE.InstancedMesh<THREE.BoxGeometry>;
+    const frontRail = sashFront.getObjectByName(
+      'sash-rail',
+    ) as THREE.InstancedMesh<THREE.BoxGeometry>;
+    expect(backRail).toBeInstanceOf(THREE.InstancedMesh);
+    expect(backRail.count).toBe(2);
     const sashHalfWidth = backRail.geometry.parameters.width / 2;
     const backRightEdge = sashBack.position.x + sashHalfWidth;
     const frontLeftEdge = sashFront.position.x - frontRail.geometry.parameters.width / 2;
     expect(backRightEdge - frontLeftEdge).toBeCloseTo(0.024, 5);
 
     // Sash corner joints, bevelled glazing beads and EPDM gaskets
-    expect(sashFront.children.filter((c) => c.name === 'sash-corner-joint')).toHaveLength(8);
-    const frontBeads = sashFront.children.filter((c) => c.name === 'sash-bevel-bead');
-    const frontGaskets = sashFront.children.filter((c) => c.name === 'glazing-gasket');
-    expect(frontBeads).toHaveLength(8);
-    expect((frontBeads[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
-    expect(frontGaskets).toHaveLength(4);
-    expect((frontGaskets[0] as THREE.Mesh).material).toBe(state.sealMaterial);
+    const frontCorners = sashFront.getObjectByName('sash-corner-joint') as THREE.InstancedMesh;
+    expect(frontCorners).toBeInstanceOf(THREE.InstancedMesh);
+    expect(frontCorners.count).toBe(8);
+    const frontBeads = sashFront.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'sash-bevel-bead',
+    );
+    const frontGaskets = sashFront.children.filter(
+      (c): c is THREE.InstancedMesh => c.name === 'glazing-gasket',
+    );
+    expect(frontBeads).toHaveLength(2);
+    expect(frontBeads.reduce((sum, im) => sum + im.count, 0)).toBe(8);
+    expect(frontBeads[0].geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(frontGaskets).toHaveLength(2);
+    expect(frontGaskets.reduce((sum, im) => sum + im.count, 0)).toBe(4);
+    expect(frontGaskets[0].material).toBe(state.sealMaterial);
 
     // Central meeting stile interlock, weatherseals and end caps
     const meetingStile = group.getObjectByName('meeting-stile') as THREE.Mesh<THREE.BoxGeometry>;
     expect(meetingStile).toBeInstanceOf(THREE.Mesh);
     expect(meetingStile.position.x).toBe(0);
     expect(meetingStile.position.z).toBe(0);
-    const meetingSeals = group.children.filter((c) => c.name === 'meeting-stile-seal');
-    const meetingCaps = group.children.filter((c) => c.name === 'meeting-stile-cap');
-    expect(meetingSeals).toHaveLength(2);
-    expect((meetingSeals[0] as THREE.Mesh).material).toBe(state.sealMaterial);
-    expect(meetingCaps).toHaveLength(2);
-    expect((meetingCaps[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
-    expect((meetingCaps[0] as THREE.Mesh).material).toBe(state.hardwareAccentMaterial);
+    const meetingSeals = group.getObjectByName('meeting-stile-seal') as THREE.InstancedMesh;
+    const meetingCaps = group.getObjectByName('meeting-stile-cap') as THREE.InstancedMesh;
+    expect(meetingSeals).toBeInstanceOf(THREE.InstancedMesh);
+    expect(meetingSeals.count).toBe(2);
+    expect(meetingSeals.material).toBe(state.sealMaterial);
+    expect(meetingCaps).toBeInstanceOf(THREE.InstancedMesh);
+    expect(meetingCaps.count).toBe(2);
+    expect(meetingCaps.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
+    expect(meetingCaps.material).toBe(state.hardwareAccentMaterial);
 
     // Glass panes recessed inside each sash on separate Z tracks
     const backPane = sashBack.getObjectByName('glass-pane') as THREE.Mesh<THREE.BoxGeometry>;
@@ -465,17 +587,19 @@ describe('WindowPreview3dComponent', () => {
     const frontPlate = frontHandle.getObjectByName('handle-plate') as THREE.Mesh;
     const frontGrip = frontHandle.getObjectByName('handle-grip') as THREE.Mesh;
     const frontInlay = frontHandle.getObjectByName('handle-inlay') as THREE.Mesh;
-    const frontStandoffs = frontHandle.children.filter((c) => c.name === 'handle-standoff');
-    const frontFasteners = frontHandle.children.filter((c) => c.name === 'handle-fastener');
+    const frontStandoffs = frontHandle.getObjectByName('handle-standoff') as THREE.InstancedMesh;
+    const frontFasteners = frontHandle.getObjectByName('handle-fastener') as THREE.InstancedMesh;
     expect(frontPlate.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
     expect(frontGrip.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
     expect(frontGrip.material).toBe(state.handleMaterial);
     expect(frontInlay.material).toBe(state.hardwareAccentMaterial);
-    expect(frontStandoffs).toHaveLength(2);
-    expect((frontStandoffs[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.CylinderGeometry);
-    expect(frontFasteners).toHaveLength(2);
-    expect((frontFasteners[0] as THREE.Mesh).geometry).toBeInstanceOf(THREE.CylinderGeometry);
-    expect((frontFasteners[0] as THREE.Mesh).material).toBe(state.hardwareAccentMaterial);
+    expect(frontStandoffs).toBeInstanceOf(THREE.InstancedMesh);
+    expect(frontStandoffs.count).toBe(2);
+    expect(frontStandoffs.geometry).toBeInstanceOf(THREE.CylinderGeometry);
+    expect(frontFasteners).toBeInstanceOf(THREE.InstancedMesh);
+    expect(frontFasteners.count).toBe(2);
+    expect(frontFasteners.geometry).toBeInstanceOf(THREE.CylinderGeometry);
+    expect(frontFasteners.material).toBe(state.hardwareAccentMaterial);
     expect(state.handleMaterial!.metalness).toBeGreaterThanOrEqual(0.9);
     expect(state.handleMaterial!.roughness).toBeLessThanOrEqual(0.2);
 
@@ -491,7 +615,7 @@ describe('WindowPreview3dComponent', () => {
     const lockPlate = sashLock.getObjectByName('lock-plate') as THREE.Mesh;
     const lockCylinder = sashLock.getObjectByName('lock-cylinder') as THREE.Mesh;
     const lockLever = sashLock.getObjectByName('lock-lever') as THREE.Mesh;
-    const lockFasteners = sashLock.children.filter((c) => c.name === 'lock-fastener');
+    const lockFasteners = sashLock.getObjectByName('lock-fastener') as THREE.InstancedMesh;
     expect(lockPlate.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
     expect(lockPlate.material).toBe(state.handleMaterial);
     expect(lockCylinder.geometry).toBeInstanceOf(THREE.CylinderGeometry);
@@ -499,7 +623,8 @@ describe('WindowPreview3dComponent', () => {
     expect(lockLever.geometry).toBeInstanceOf(THREE.ExtrudeGeometry);
     expect(lockLever.material).toBe(state.handleMaterial);
     expect(lockLever.rotation.z).not.toBe(0);
-    expect(lockFasteners).toHaveLength(2);
+    expect(lockFasteners).toBeInstanceOf(THREE.InstancedMesh);
+    expect(lockFasteners.count).toBe(2);
   });
 
   it.each([
@@ -525,7 +650,6 @@ describe('WindowPreview3dComponent', () => {
       const expectedSashHeight = innerHeight - 0.005 * 2;
       const eps = 1e-5;
 
-      const worldBox = (obj: THREE.Object3D): THREE.Box3 => new THREE.Box3().setFromObject(obj);
       const intersectsVolume = (a: THREE.Box3, b: THREE.Box3): boolean =>
         Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x) > eps &&
         Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y) > eps &&
@@ -533,14 +657,14 @@ describe('WindowPreview3dComponent', () => {
 
       const frameHorizontals = group.children
         .filter((c) => c.name === 'frame-horizontal')
-        .map(worldBox);
+        .flatMap(expandWorldBoxes);
       const frameVerticals = group.children
         .filter((c) => c.name === 'frame-vertical')
-        .map(worldBox);
+        .flatMap(expandWorldBoxes);
       const innerLips = group.children.filter((c) => c.name === 'frame-inner-lip');
-      expect(innerLips).toHaveLength(8);
+      const lipBoxes = innerLips.flatMap(expandWorldBoxes);
+      expect(lipBoxes).toHaveLength(8);
 
-      const lipBoxes = innerLips.map(worldBox);
       const horizontalLips = lipBoxes.filter((b) => b.max.y - b.min.y < 0.01);
       const verticalLips = lipBoxes.filter((b) => b.max.x - b.min.x < 0.01);
       expect(horizontalLips).toHaveLength(4);
@@ -575,7 +699,7 @@ describe('WindowPreview3dComponent', () => {
       const drainBoxes = group
         .getObjectByName('track-bottom')!
         .children.filter((c) => c.name === 'track-drain-slot')
-        .map(worldBox);
+        .flatMap(expandWorldBoxes);
       const frontBottomLip = horizontalLips.find((b) => b.min.z > 0 && b.min.y < 0)!;
       for (const drainBox of drainBoxes) {
         expect(drainBox.max.z).toBeLessThan(frontBottomLip.min.z - 1e-4);
@@ -584,10 +708,10 @@ describe('WindowPreview3dComponent', () => {
       // Track runners sit flush on track bases along the front/back sash track lines.
       for (const trackName of ['track-bottom', 'track-top'] as const) {
         const track = group.getObjectByName(trackName) as THREE.Group;
-        const baseBox = worldBox(track.getObjectByName(`${trackName}-base`)!);
+        const baseBox = new THREE.Box3().setFromObject(track.getObjectByName(`${trackName}-base`)!);
         const runnerBoxes = track.children
           .filter((c) => c.name === `${trackName}-runner`)
-          .map(worldBox);
+          .flatMap(expandWorldBoxes);
         expect(runnerBoxes).toHaveLength(2);
         expect(runnerBoxes.map((b) => (b.min.z + b.max.z) / 2).sort()).toEqual([
           expect.closeTo(-0.0145, 5),
@@ -607,29 +731,28 @@ describe('WindowPreview3dComponent', () => {
       // Sash rails stay seated inside the track channels with preserved 24 mm overlap.
       const sashBack = group.getObjectByName('sash-back') as THREE.Group;
       const sashFront = group.getObjectByName('sash-front') as THREE.Group;
-      const backBox = worldBox(sashBack);
-      const frontBox = worldBox(sashFront);
+      const backBox = new THREE.Box3().setFromObject(sashBack);
+      const frontBox = new THREE.Box3().setFromObject(sashFront);
       expect(sashBack.position.z).toBeCloseTo(-0.0145, 5);
       expect(sashFront.position.z).toBeCloseTo(0.0145, 5);
       expect(backBox.max.x - frontBox.min.x).toBeCloseTo(0.024, 5);
-      for (const rail of [
-        ...sashBack.children.filter((c) => c.name === 'sash-rail'),
-        ...sashFront.children.filter((c) => c.name === 'sash-rail'),
+      for (const railBox of [
+        ...sashBack.children.filter((c) => c.name === 'sash-rail').flatMap(expandWorldBoxes),
+        ...sashFront.children.filter((c) => c.name === 'sash-rail').flatMap(expandWorldBoxes),
       ]) {
-        const railBox = worldBox(rail);
         expect(railBox.min.y).toBeGreaterThanOrEqual(-expectedSashHeight / 2 - eps);
         expect(railBox.max.y).toBeLessThanOrEqual(expectedSashHeight / 2 + eps);
       }
 
       // Meeting stile and caps stay centered on the interlock channel.
-      const meetingStileBox = worldBox(group.getObjectByName('meeting-stile')!);
+      const meetingStileBox = new THREE.Box3().setFromObject(group.getObjectByName('meeting-stile')!);
       expect((meetingStileBox.min.x + meetingStileBox.max.x) / 2).toBeCloseTo(0, 5);
       expect((meetingStileBox.min.z + meetingStileBox.max.z) / 2).toBeCloseTo(0, 5);
       expect(meetingStileBox.max.y - meetingStileBox.min.y).toBeCloseTo(expectedSashHeight, 5);
 
       const capBoxes = group.children
         .filter((c) => c.name === 'meeting-stile-cap')
-        .map(worldBox)
+        .flatMap(expandWorldBoxes)
         .sort((a, b) => a.min.y - b.min.y);
       expect(capBoxes).toHaveLength(2);
       expect(capBoxes[0].min.y).toBeCloseTo(-expectedSashHeight / 2, 5);
@@ -806,6 +929,256 @@ describe('WindowPreview3dComponent', () => {
 
     raf.flushNext();
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    // Identical container dimensions and DPR skip redundant setSize/render work.
+    fake.setSizeSpy.mockClear();
+    raf.rafSpy.mockClear();
+    MockResizeObserver.instances[0].trigger();
+    expect(fake.setSizeSpy).not.toHaveBeenCalled();
+    expect(raf.rafSpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves custom user zoom on ordinary container resize while framing unzoomed small/mobile containers without clipping', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent({ width: 4000, height: 300 }, { width: 600, height: 320 });
+    const state = getSceneState(fixture);
+    const container = (fixture.nativeElement as HTMLElement).querySelector(
+      '.preview-container',
+    ) as HTMLDivElement;
+
+    // Unzoomed mobile resize pulls camera back to fit extreme wide window inside narrow container.
+    const desktopDistance = state.camera!.position.length();
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 280 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 320 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    const mobileDistance = state.camera!.position.length();
+    expect(mobileDistance).toBeGreaterThan(desktopDistance);
+
+    // User zooms in (`dollyIn(0.6)` shrinks camera radius), then resizes container: custom zoom distance is preserved.
+    state.controls!.dollyIn(0.6);
+    state.controls!.update();
+    const zoomedDistance = state.camera!.position.length();
+    expect(zoomedDistance).toBeLessThan(mobileDistance);
+
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 500 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 320 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    expect(state.camera!.position.length()).toBeCloseTo(zoomedDistance, 4);
+
+    // Deliberate reset restores auto-fitted framing.
+    state.resetCameraFraming();
+    raf.flushAll();
+    expect(state.camera!.position.length()).not.toBeCloseTo(zoomedDistance, 2);
+  });
+
+  it('tracks custom user zoom explicitly across resizes whose fit distance matches the zoomed distance without snapping on return', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent({ width: 1200, height: 1000 }, { width: 400, height: 400 });
+    const state = getSceneState(fixture);
+    const container = (fixture.nativeElement as HTMLElement).querySelector(
+      '.preview-container',
+    ) as HTMLDivElement;
+
+    const fit400 = state.camera!.position.length();
+    expect(state.hasCustomZoom).toBe(false);
+
+    // Resize unzoomed to 600x320 to obtain its baseline fit distance.
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 600 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 320 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    const fit600 = state.camera!.position.length();
+    expect(fit600).not.toBeCloseTo(fit400, 2);
+    expect(state.hasCustomZoom).toBe(false);
+
+    // Pure camera rotation must not mark the view as custom-zoomed.
+    state.controls!.rotateLeft(0.35);
+    state.controls!.update();
+    raf.flushAll();
+    expect(state.hasCustomZoom).toBe(false);
+    expect(state.camera!.position.length()).toBeCloseTo(fit600, 4);
+
+    // User zooms deliberately to match the 400x400 viewport's fit distance.
+    state.controls!.dollyIn(fit400 / fit600);
+    state.controls!.update();
+    raf.flushAll();
+
+    const zoomedDistance = state.camera!.position.length();
+    const originalZoomRatio = zoomedDistance / fit600;
+    expect(zoomedDistance).toBeCloseTo(fit400, 4);
+    expect(state.hasCustomZoom).toBe(true);
+
+    // Resize to 400x400 (whose fit distance equals zoomedDistance), then back to 600x320.
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 400 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    expect(state.hasCustomZoom).toBe(true);
+    expect(state.camera!.position.length()).toBeCloseTo(zoomedDistance, 4);
+
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 600 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 320 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    expect(state.hasCustomZoom).toBe(true);
+    expect(state.camera!.position.length()).toBeCloseTo(zoomedDistance, 4);
+    expect(state.camera!.position.length() / fit600).toBeCloseTo(originalZoomRatio, 4);
+    expect(state.camera!.position.length()).not.toBeCloseTo(fit600, 2);
+
+    // Deliberate reset clears custom zoom and restores 600x320 auto-fit framing.
+    state.resetCameraFraming();
+    raf.flushAll();
+    expect(state.hasCustomZoom).toBe(false);
+    expect(state.camera!.position.length()).toBeCloseTo(fit600, 4);
+  });
+
+  it('pauses pending rendering and damping when tab or viewport is hidden and resumes when visible again', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+    raf.cancelRafSpy.mockClear();
+
+    // Hide browser tab while OrbitControls damping is active.
+    state.controls!.rotateLeft(0.3);
+    const pendingId = state.animationFrameId;
+    expect(pendingId).not.toBeNull();
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(raf.cancelRafSpy).toHaveBeenCalledWith(pendingId);
+    expect(state.animationFrameId).toBeNull();
+
+    // Signal changes while tab is hidden defer rendering without queuing rAF frames.
+    raf.rafSpy.mockClear();
+    fixture.componentRef.setInput('frameColor', 'White');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(0);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    // Restore tab visibility: deferred render and remaining damping resume.
+    hiddenSpy.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+    raf.flushAll();
+    expect(fake.renderSpy).toHaveBeenCalled();
+
+    // Off-screen via IntersectionObserver also defers renders until re-entering viewport.
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+    MockIntersectionObserver.instances[0].trigger(false);
+    fixture.componentRef.setInput('glassType', 'Triple Glazing');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(0);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    MockIntersectionObserver.instances[0].trigger(true);
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+    raf.flushAll();
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires both visible tab and intersecting viewport before resuming deferred renders', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+
+    const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    MockIntersectionObserver.instances[0].trigger(false);
+
+    fixture.componentRef.setInput('frameColor', 'Jet Black');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(0);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    // Tab becomes visible while container is still off-screen: keep rendering paused.
+    hiddenSpy.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(0);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    // Container enters viewport while tab is already visible: resume deferred render once.
+    MockIntersectionObserver.instances[0].trigger(true);
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+    raf.flushAll();
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies initial camera framing when a zero-sized container first gains non-zero dimensions', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent(undefined, { width: 0, height: 0 });
+    const state = getSceneState(fixture);
+    const container = (fixture.nativeElement as HTMLElement).querySelector(
+      '.preview-container',
+    ) as HTMLDivElement;
+
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 360 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 240 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    expect(state.camera!.position.x).toBeGreaterThan(0);
+    expect(state.camera!.position.y).toBeGreaterThan(0);
+    expect(state.camera!.position.z).toBeGreaterThan(0);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps initial framing pending across dimension changes at 0x0 and saves valid baseline on first non-zero resize', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent(undefined, { width: 0, height: 0 });
+    const state = getSceneState(fixture);
+    const container = (fixture.nativeElement as HTMLElement).querySelector(
+      '.preview-container',
+    ) as HTMLDivElement;
+    const saveStateSpy = vi.spyOn(state.controls!, 'saveState');
+
+    expect(state.hasInitialFraming).toBe(false);
+    expect(saveStateSpy).not.toHaveBeenCalled();
+
+    // Dimension updates while still 0x0 must not mark initial framing complete or save invalid state.
+    fixture.componentRef.setInput('width', 2400);
+    fixture.componentRef.setInput('height', 1500);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+
+    expect(state.hasInitialFraming).toBe(false);
+    expect(saveStateSpy).not.toHaveBeenCalled();
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    // First valid ResizeObserver layout performs full initial framing and saves OrbitControls baseline.
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 600 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 320 });
+    MockResizeObserver.instances[0].trigger();
+    raf.flushAll();
+
+    expect(state.hasInitialFraming).toBe(true);
+    expect(saveStateSpy).toHaveBeenCalledTimes(1);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    expect(state.camera!.position.x).toBeGreaterThan(0);
+    expect(state.camera!.position.y).toBeGreaterThan(0);
+    expect(state.camera!.position.z).toBeGreaterThan(0);
+    expect(state.controls!.position0.distanceTo(state.camera!.position)).toBeLessThan(1e-4);
   });
 
   it('coalesces multiple requestRender() calls before a frame into one render and renders separate frames independently', async () => {
@@ -930,10 +1303,13 @@ describe('WindowPreview3dComponent', () => {
     const initialControlsRef = state.controls;
     const initialDistance = state.camera!.position.length();
     const oldGeometries = [...state.geometryDisposables];
+    const oldInstancedMeshes = [...state.instancedMeshDisposables];
     const oldGeometrySpies = oldGeometries.map((g) => vi.spyOn(g, 'dispose'));
+    const oldInstancedSpies = oldInstancedMeshes.map((im) => vi.spyOn(im, 'dispose'));
     const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
 
     expect(oldGeometries).toHaveLength(EXPECTED_SHARED_GEOMETRY_COUNT);
+    expect(oldInstancedMeshes).toHaveLength(EXPECTED_INSTANCED_MESH_COUNT);
 
     fake.renderSpy.mockClear();
     raf.rafSpy.mockClear();
@@ -948,6 +1324,9 @@ describe('WindowPreview3dComponent', () => {
     expect(reusedCount).toBe(13);
     for (const spy of oldGeometrySpies) {
       expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+    }
+    for (const spy of oldInstancedSpies) {
+      expect(spy).toHaveBeenCalledTimes(1);
     }
     for (const spy of materialSpies) {
       expect(spy).not.toHaveBeenCalled();
@@ -1034,14 +1413,14 @@ describe('WindowPreview3dComponent', () => {
       expectedReused: 22,
     },
     {
-      label: 'height change in 440-571 mm range (handle varies, lock clamped)',
+      label: 'height change in 492-623 mm range (handle varies, lock clamped)',
       nextWidth: 1200,
       nextHeight: 550,
       expectedReplaced: 13,
       expectedReused: 19,
     },
     {
-      label: 'height change in 300-439 mm range (handle and lock both vary)',
+      label: 'height change below 492 mm (handle and lock both vary from 1000 mm)',
       nextWidth: 1200,
       nextHeight: 400,
       expectedReplaced: 16,
@@ -1118,6 +1497,80 @@ describe('WindowPreview3dComponent', () => {
       } else {
         expect(state.lockGeometryCache!['plate']).not.toBe(lockPlateBefore);
       }
+    },
+  );
+
+  it.each([
+    {
+      label: '300 mm -> 340 mm (both handle and lock stay at lower clamp)',
+      startHeight: 300,
+      nextHeight: 340,
+      expectHandleRebuild: false,
+      expectLockRebuild: false,
+    },
+    {
+      label: '343 mm -> 344 mm (handle leaves lower clamp, lock stays clamped)',
+      startHeight: 343,
+      nextHeight: 344,
+      expectHandleRebuild: true,
+      expectLockRebuild: false,
+    },
+    {
+      label: '345 mm -> 346 mm (both handle varies and lock leaves lower clamp)',
+      startHeight: 345,
+      nextHeight: 346,
+      expectHandleRebuild: true,
+      expectLockRebuild: true,
+    },
+    {
+      label: '491 mm -> 492 mm (handle varies, lock reaches upper clamp)',
+      startHeight: 491,
+      nextHeight: 492,
+      expectHandleRebuild: true,
+      expectLockRebuild: true,
+    },
+    {
+      label: '623 mm -> 624 mm (handle reaches upper clamp, lock stays clamped)',
+      startHeight: 623,
+      nextHeight: 624,
+      expectHandleRebuild: true,
+      expectLockRebuild: false,
+    },
+    {
+      label: '624 mm -> 700 mm (both handle and lock stay at upper clamp)',
+      startHeight: 624,
+      nextHeight: 700,
+      expectHandleRebuild: false,
+      expectLockRebuild: false,
+    },
+  ])(
+    'enforces exact hardware clamp boundary at $label',
+    async ({ startHeight, nextHeight, expectHandleRebuild, expectLockRebuild }) => {
+      const raf = mockAnimationFrames();
+      const fixture = await setupComponent({ width: 1200, height: startHeight });
+      const state = getSceneState(fixture);
+
+      const handlePlateBefore = state.handleGeometryCache!['plate'];
+      const lockPlateBefore = state.lockGeometryCache!['plate'];
+
+      fixture.componentRef.setInput('height', nextHeight);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+
+      if (expectHandleRebuild) {
+        expect(state.handleGeometryCache!['plate']).not.toBe(handlePlateBefore);
+      } else {
+        expect(state.handleGeometryCache!['plate']).toBe(handlePlateBefore);
+      }
+
+      if (expectLockRebuild) {
+        expect(state.lockGeometryCache!['plate']).not.toBe(lockPlateBefore);
+      } else {
+        expect(state.lockGeometryCache!['plate']).toBe(lockPlateBefore);
+      }
+
+      expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
     },
   );
 
@@ -1506,11 +1959,13 @@ describe('WindowPreview3dComponent', () => {
     const state = getSceneState(fixture);
     const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
     const removeListenerSpy = vi.spyOn(canvas, 'removeEventListener');
+    const removeDocListenerSpy = vi.spyOn(document, 'removeEventListener');
     const controlsDisposeSpy = vi.spyOn(state.controls!, 'dispose');
 
     state.controls!.rotateLeft(0.2);
 
     const geometrySpies = [...state.geometryDisposables].map((g) => vi.spyOn(g, 'dispose'));
+    const instancedSpies = [...state.instancedMeshDisposables].map((im) => vi.spyOn(im, 'dispose'));
     const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
 
     fixture.destroy();
@@ -1521,10 +1976,11 @@ describe('WindowPreview3dComponent', () => {
     expect(state.controls).toBeNull();
     expect(state.environmentHandle).toBeNull();
     expect(fakeEnvironments[0].disposeSpy).toHaveBeenCalledTimes(1);
-    for (const spy of [...geometrySpies, ...materialSpies]) {
+    for (const spy of [...geometrySpies, ...instancedSpies, ...materialSpies]) {
       expect(spy).toHaveBeenCalledTimes(1);
     }
     expect(state.geometryDisposables.size).toBe(0);
+    expect(state.instancedMeshDisposables.size).toBe(0);
     expect(state.materialDisposables.size).toBe(0);
     expect(state.frameMaterial).toBeNull();
     expect(state.mullionMaterial).toBeNull();
@@ -1533,6 +1989,8 @@ describe('WindowPreview3dComponent', () => {
     expect(state.hardwareAccentMaterial).toBeNull();
     expect(state.sealMaterial).toBeNull();
     expect(MockResizeObserver.instances[0].disconnect).toHaveBeenCalledTimes(1);
+    expect(MockIntersectionObserver.instances[0].disconnect).toHaveBeenCalledTimes(1);
+    expect(removeDocListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextlost', expect.any(Function));
     expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextrestored', expect.any(Function));
     expect(fake.disposeSpy).toHaveBeenCalledTimes(1);

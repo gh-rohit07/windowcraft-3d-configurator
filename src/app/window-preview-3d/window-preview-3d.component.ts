@@ -452,6 +452,7 @@ export class WindowPreview3dComponent {
   private environmentHandle: SceneEnvironmentHandle | null = null;
   private windowGroup: THREE.Group | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private intersectionObserver: IntersectionObserver | null = null;
 
   private frameMaterial: THREE.MeshPhysicalMaterial | null = null;
   private mullionMaterial: THREE.MeshPhysicalMaterial | null = null;
@@ -461,13 +462,21 @@ export class WindowPreview3dComponent {
   private sealMaterial: THREE.MeshStandardMaterial | null = null;
 
   private initialized = false;
+  private hasInitialFraming = false;
+  private hasCustomZoom = false;
   private isUpdatingControls = false;
   private isFramingCamera = false;
   private renderPending = false;
   private controlsDamping = false;
+  private isPageVisible = true;
+  private isInViewport = true;
+  private deferredRenderOnVisible = false;
   private animationFrameId: number | null = null;
   private lastViewportWidth = 0;
   private lastViewportHeight = 0;
+  private lastDevicePixelRatio = 0;
+  private baselineFitDistance: number | null = null;
+  private lastKnownCameraDistance: number | null = null;
   private currentWidthM = DEFAULT_WIDTH_MM / 1000;
   private currentHeightM = DEFAULT_HEIGHT_MM / 1000;
   private appliedFramePreset: FrameMaterialPreset | null = null;
@@ -475,7 +484,9 @@ export class WindowPreview3dComponent {
 
   /** Separate geometry vs persistent material tracking so dimension rebuilds never leak or dispose live materials. */
   private readonly geometryDisposables = new Set<THREE.BufferGeometry>();
+  private readonly instancedMeshDisposables = new Set<THREE.InstancedMesh>();
   private readonly materialDisposables = new Set<THREE.Material>();
+  private readonly instanceMatrixScratch = new THREE.Matrix4();
   private staticGeometries: StaticGeometries | null = null;
   private widthGeometryCache: WidthGeometries | null = null;
   private heightGeometryCache: HeightGeometries | null = null;
@@ -488,6 +499,7 @@ export class WindowPreview3dComponent {
       return;
     }
 
+    this.updateCustomZoomState();
     this.controlsDamping = true;
     this.requestRender();
   };
@@ -498,6 +510,14 @@ export class WindowPreview3dComponent {
     if (!this.renderer || !this.scene || !this.camera || untracked(this.unavailable)) {
       this.renderPending = false;
       this.controlsDamping = false;
+      this.deferredRenderOnVisible = false;
+      return;
+    }
+
+    if (!this.isPreviewVisible()) {
+      if (this.renderPending || this.controlsDamping) {
+        this.deferredRenderOnVisible = true;
+      }
       return;
     }
 
@@ -512,6 +532,9 @@ export class WindowPreview3dComponent {
       } finally {
         this.isUpdatingControls = false;
       }
+      if (moved) {
+        this.updateCustomZoomState();
+      }
       this.controlsDamping = moved;
     }
 
@@ -521,6 +544,31 @@ export class WindowPreview3dComponent {
 
     if (moved || this.renderPending) {
       this.scheduleAnimationFrame();
+    }
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    this.isPageVisible = typeof document === 'undefined' ? true : !document.hidden;
+    if (!this.isPageVisible) {
+      this.pauseForVisibility();
+    } else {
+      this.resumeIfVisible();
+    }
+  };
+
+  private readonly handleIntersection = (entries: IntersectionObserverEntry[]): void => {
+    const latestEntry = entries[entries.length - 1];
+    if (!latestEntry) {
+      return;
+    }
+
+    const wasInViewport = this.isInViewport;
+    this.isInViewport = latestEntry.isIntersecting;
+
+    if (!this.isInViewport) {
+      this.pauseForVisibility();
+    } else if (!wasInViewport) {
+      this.resumeIfVisible();
     }
   };
 
@@ -572,7 +620,9 @@ export class WindowPreview3dComponent {
       }
 
       this.rebuildWindowGeometry();
-      this.updateCameraFraming(false);
+      if (this.hasInitialFraming) {
+        this.updateCameraFraming(false);
+      }
       this.requestRender();
     });
 
@@ -631,6 +681,18 @@ export class WindowPreview3dComponent {
 
       canvas.addEventListener('webglcontextlost', this.handleContextLost);
       canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+
+      this.isPageVisible = typeof document === 'undefined' ? true : !document.hidden;
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      }
+
+      if (typeof IntersectionObserver !== 'undefined') {
+        this.intersectionObserver = new IntersectionObserver(this.handleIntersection, {
+          threshold: 0,
+        });
+        this.intersectionObserver.observe(this.container);
+      }
 
       this.resizeObserver = new ResizeObserver(() => this.handleResize(false));
       this.resizeObserver.observe(this.container);
@@ -808,7 +870,7 @@ export class WindowPreview3dComponent {
       return;
     }
 
-    this.windowGroup.clear();
+    this.clearWindowAssembly();
 
     const widthM = this.clampMm(this.width(), MIN_WIDTH_MM, MAX_WIDTH_MM, DEFAULT_WIDTH_MM) / 1000;
     const heightM =
@@ -1238,8 +1300,8 @@ export class WindowPreview3dComponent {
       bevelEnabled: true,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
-      curveSegments: 4,
+      bevelSegments: 1,
+      curveSegments: 2,
     });
     geometry.center();
     geometry.computeBoundingBox();
@@ -1256,6 +1318,28 @@ export class WindowPreview3dComponent {
     geometry.rotateX(Math.PI / 2);
     geometry.computeBoundingBox();
     return this.trackGeometry(geometry);
+  }
+
+  private createInstancedTranslations(
+    name: string,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    positions: ReadonlyArray<readonly [number, number, number]>,
+  ): THREE.InstancedMesh {
+    const instancedMesh = new THREE.InstancedMesh(geometry, material, positions.length);
+    instancedMesh.name = name;
+
+    for (let i = 0; i < positions.length; i += 1) {
+      const [x, y, z] = positions[i];
+      this.instanceMatrixScratch.makeTranslation(x, y, z);
+      instancedMesh.setMatrixAt(i, this.instanceMatrixScratch);
+    }
+
+    instancedMesh.instanceMatrix.needsUpdate = true;
+    instancedMesh.computeBoundingBox();
+    instancedMesh.computeBoundingSphere();
+    this.instancedMeshDisposables.add(instancedMesh);
+    return instancedMesh;
   }
 
   private buildOuterFrame(
@@ -1278,26 +1362,31 @@ export class WindowPreview3dComponent {
     const innerLipY = innerHeight / 2 - FRAME_INNER_LIP_SIZE / 2;
     const innerLipX = innerWidth / 2 - FRAME_INNER_LIP_SIZE / 2;
 
-    for (const y of [frameY, -frameY]) {
-      const member = new THREE.Mesh(widthGeoms.frameHorizontal, this.frameMaterial);
-      member.name = 'frame-horizontal';
-      member.position.set(0, y, 0);
-      parent.add(member);
-    }
+    parent.add(
+      this.createInstancedTranslations('frame-horizontal', widthGeoms.frameHorizontal, this.frameMaterial, [
+        [0, frameY, 0],
+        [0, -frameY, 0],
+      ]),
+      this.createInstancedTranslations('frame-vertical', heightGeoms.frameVertical, this.frameMaterial, [
+        [frameX, 0, 0],
+        [-frameX, 0, 0],
+      ]),
+      this.createInstancedTranslations(
+        'frame-jamb-reveal',
+        heightGeoms.frameJambReveal,
+        this.mullionMaterial,
+        [
+          [revealX, 0, 0],
+          [-revealX, 0, 0],
+        ],
+      ),
+    );
 
-    for (const x of [frameX, -frameX]) {
-      const member = new THREE.Mesh(heightGeoms.frameVertical, this.frameMaterial);
-      member.name = 'frame-vertical';
-      member.position.set(x, 0, 0);
-      parent.add(member);
-    }
-
-    for (const x of [revealX, -revealX]) {
-      const reveal = new THREE.Mesh(heightGeoms.frameJambReveal, this.mullionMaterial);
-      reveal.name = 'frame-jamb-reveal';
-      reveal.position.set(x, 0, 0);
-      parent.add(reveal);
-    }
+    const bevelHorizPositions: Array<readonly [number, number, number]> = [];
+    const bevelVertPositions: Array<readonly [number, number, number]> = [];
+    const cornerPositions: Array<readonly [number, number, number]> = [];
+    const lipHorizPositions: Array<readonly [number, number, number]> = [];
+    const lipVertPositions: Array<readonly [number, number, number]> = [];
 
     for (const zSign of [1, -1]) {
       const bevelZ = zSign * FRAME_BEVEL_OFFSET_Z;
@@ -1305,42 +1394,56 @@ export class WindowPreview3dComponent {
       const lipZ = zSign * FRAME_INNER_LIP_OFFSET_Z;
 
       for (const y of [frameY, -frameY]) {
-        const trim = new THREE.Mesh(widthGeoms.frameBevelHorizontal, this.frameMaterial);
-        trim.name = 'frame-bevel-horizontal';
-        trim.position.set(0, y, bevelZ);
-        parent.add(trim);
+        bevelHorizPositions.push([0, y, bevelZ]);
       }
-
       for (const x of [frameX, -frameX]) {
-        const trim = new THREE.Mesh(heightGeoms.frameBevelVertical, this.frameMaterial);
-        trim.name = 'frame-bevel-vertical';
-        trim.position.set(x, 0, bevelZ);
-        parent.add(trim);
+        bevelVertPositions.push([x, 0, bevelZ]);
       }
-
       for (const x of [frameX, -frameX]) {
         for (const y of [frameY, -frameY]) {
-          const joint = new THREE.Mesh(staticGeoms.frameCornerJoint, this.mullionMaterial);
-          joint.name = 'frame-corner-joint';
-          joint.position.set(x, y, cornerZ);
-          parent.add(joint);
+          cornerPositions.push([x, y, cornerZ]);
         }
       }
-
       for (const y of [innerLipY, -innerLipY]) {
-        const lip = new THREE.Mesh(widthGeoms.frameInnerLipHorizontal, this.mullionMaterial);
-        lip.name = 'frame-inner-lip';
-        lip.position.set(0, y, lipZ);
-        parent.add(lip);
+        lipHorizPositions.push([0, y, lipZ]);
       }
-
       for (const x of [innerLipX, -innerLipX]) {
-        const lip = new THREE.Mesh(heightGeoms.frameInnerLipVertical, this.mullionMaterial);
-        lip.name = 'frame-inner-lip';
-        lip.position.set(x, 0, lipZ);
-        parent.add(lip);
+        lipVertPositions.push([x, 0, lipZ]);
       }
     }
+
+    parent.add(
+      this.createInstancedTranslations(
+        'frame-bevel-horizontal',
+        widthGeoms.frameBevelHorizontal,
+        this.frameMaterial,
+        bevelHorizPositions,
+      ),
+      this.createInstancedTranslations(
+        'frame-bevel-vertical',
+        heightGeoms.frameBevelVertical,
+        this.frameMaterial,
+        bevelVertPositions,
+      ),
+      this.createInstancedTranslations(
+        'frame-corner-joint',
+        staticGeoms.frameCornerJoint,
+        this.mullionMaterial,
+        cornerPositions,
+      ),
+      this.createInstancedTranslations(
+        'frame-inner-lip',
+        widthGeoms.frameInnerLipHorizontal,
+        this.mullionMaterial,
+        lipHorizPositions,
+      ),
+      this.createInstancedTranslations(
+        'frame-inner-lip',
+        heightGeoms.frameInnerLipVertical,
+        this.mullionMaterial,
+        lipVertPositions,
+      ),
+    );
   }
 
   private buildSlidingTracks(
@@ -1369,36 +1472,37 @@ export class WindowPreview3dComponent {
       base.position.set(0, edgeY + config.direction * (TRACK_BASE_HEIGHT / 2), 0);
       trackGroup.add(base);
 
-      for (const z of [-TRACK_RIB_OUTER_Z, 0, TRACK_RIB_OUTER_Z]) {
-        const rib = new THREE.Mesh(widthGeoms.trackRib, this.mullionMaterial);
-        rib.name = `${config.name}-rib`;
-        rib.position.set(
-          0,
-          edgeY + config.direction * (TRACK_BASE_HEIGHT + TRACK_RIB_HEIGHT / 2),
-          z,
-        );
-        trackGroup.add(rib);
-      }
+      const ribY = edgeY + config.direction * (TRACK_BASE_HEIGHT + TRACK_RIB_HEIGHT / 2);
+      trackGroup.add(
+        this.createInstancedTranslations(`${config.name}-rib`, widthGeoms.trackRib, this.mullionMaterial, [
+          [0, ribY, -TRACK_RIB_OUTER_Z],
+          [0, ribY, 0],
+          [0, ribY, TRACK_RIB_OUTER_Z],
+        ]),
+      );
 
-      for (const z of [-TRACK_OFFSET_Z, TRACK_OFFSET_Z]) {
-        const runner = new THREE.Mesh(widthGeoms.trackRunner, this.handleMaterial);
-        runner.name = `${config.name}-runner`;
-        runner.position.set(
-          0,
-          edgeY + config.direction * (TRACK_BASE_HEIGHT + TRACK_RUNNER_HEIGHT / 2),
-          z,
-        );
-        trackGroup.add(runner);
-      }
+      const runnerY = edgeY + config.direction * (TRACK_BASE_HEIGHT + TRACK_RUNNER_HEIGHT / 2);
+      trackGroup.add(
+        this.createInstancedTranslations(
+          `${config.name}-runner`,
+          widthGeoms.trackRunner,
+          this.handleMaterial,
+          [
+            [0, runnerY, -TRACK_OFFSET_Z],
+            [0, runnerY, TRACK_OFFSET_Z],
+          ],
+        ),
+      );
 
       if (config.name === 'track-bottom') {
         const drainOffsetX = trackSpan * 0.34;
-        for (const x of [-drainOffsetX, drainOffsetX]) {
-          const drain = new THREE.Mesh(staticGeoms.trackDrainSlot, this.sealMaterial);
-          drain.name = 'track-drain-slot';
-          drain.position.set(x, edgeY + TRACK_BASE_HEIGHT + TRACK_DRAIN_HEIGHT / 2, TRACK_DRAIN_Z);
-          trackGroup.add(drain);
-        }
+        const drainY = edgeY + TRACK_BASE_HEIGHT + TRACK_DRAIN_HEIGHT / 2;
+        trackGroup.add(
+          this.createInstancedTranslations('track-drain-slot', staticGeoms.trackDrainSlot, this.sealMaterial, [
+            [-drainOffsetX, drainY, TRACK_DRAIN_Z],
+            [drainOffsetX, drainY, TRACK_DRAIN_Z],
+          ]),
+        );
       }
 
       parent.add(trackGroup);
@@ -1421,20 +1525,27 @@ export class WindowPreview3dComponent {
     parent.add(interlock);
 
     const sealOffsetX = INTERLOCK_WIDTH / 2 + INTERLOCK_SEAL_WIDTH / 2;
-    for (const x of [-sealOffsetX, sealOffsetX]) {
-      const seal = new THREE.Mesh(heightGeoms.meetingStileSeal, this.sealMaterial);
-      seal.name = 'meeting-stile-seal';
-      seal.position.set(x, 0, 0);
-      parent.add(seal);
-    }
-
     const capOffsetY = sashHeight / 2 - INTERLOCK_CAP_HEIGHT / 2;
-    for (const y of [capOffsetY, -capOffsetY]) {
-      const cap = new THREE.Mesh(staticGeoms.meetingStileCap, this.hardwareAccentMaterial);
-      cap.name = 'meeting-stile-cap';
-      cap.position.set(0, y, 0);
-      parent.add(cap);
-    }
+    parent.add(
+      this.createInstancedTranslations(
+        'meeting-stile-seal',
+        heightGeoms.meetingStileSeal,
+        this.sealMaterial,
+        [
+          [-sealOffsetX, 0, 0],
+          [sealOffsetX, 0, 0],
+        ],
+      ),
+      this.createInstancedTranslations(
+        'meeting-stile-cap',
+        staticGeoms.meetingStileCap,
+        this.hardwareAccentMaterial,
+        [
+          [0, capOffsetY, 0],
+          [0, -capOffsetY, 0],
+        ],
+      ),
+    );
   }
 
   private buildSlidingSash(options: {
@@ -1460,60 +1571,73 @@ export class WindowPreview3dComponent {
     const gasketHorizontalY = paneHeight / 2 - SASH_BEAD_SIZE - GASKET_THICKNESS / 2;
     const gasketVerticalX = paneWidth / 2 - SASH_BEAD_SIZE - GASKET_THICKNESS / 2;
 
-    for (const y of [railY, -railY]) {
-      const rail = new THREE.Mesh(options.sashGeometries.rail, this.frameMaterial!);
-      rail.name = 'sash-rail';
-      rail.position.set(0, y, 0);
-      sashGroup.add(rail);
-    }
-
-    for (const x of [stileX, -stileX]) {
-      const stile = new THREE.Mesh(options.sashGeometries.stile, this.frameMaterial!);
-      stile.name = 'sash-stile';
-      stile.position.set(x, 0, 0);
-      sashGroup.add(stile);
-    }
+    const cornerPositions: Array<readonly [number, number, number]> = [];
+    const beadHorizPositions: Array<readonly [number, number, number]> = [];
+    const beadVertPositions: Array<readonly [number, number, number]> = [];
 
     for (const zSign of [1, -1]) {
       const cornerZ = zSign * SASH_CORNER_OFFSET_Z;
       for (const x of [stileX, -stileX]) {
         for (const y of [railY, -railY]) {
-          const corner = new THREE.Mesh(options.sashGeometries.cornerJoint, this.mullionMaterial!);
-          corner.name = 'sash-corner-joint';
-          corner.position.set(x, y, cornerZ);
-          sashGroup.add(corner);
+          cornerPositions.push([x, y, cornerZ]);
         }
       }
 
       const beadZ = zSign * SASH_BEAD_OFFSET_Z;
       for (const y of [beadHorizontalY, -beadHorizontalY]) {
-        const bead = new THREE.Mesh(options.sashGeometries.beadHorizontal, this.mullionMaterial!);
-        bead.name = 'sash-bevel-bead';
-        bead.position.set(0, y, beadZ);
-        sashGroup.add(bead);
+        beadHorizPositions.push([0, y, beadZ]);
       }
-
       for (const x of [beadVerticalX, -beadVerticalX]) {
-        const bead = new THREE.Mesh(options.sashGeometries.beadVertical, this.mullionMaterial!);
-        bead.name = 'sash-bevel-bead';
-        bead.position.set(x, 0, beadZ);
-        sashGroup.add(bead);
+        beadVertPositions.push([x, 0, beadZ]);
       }
     }
 
-    for (const y of [gasketHorizontalY, -gasketHorizontalY]) {
-      const gasket = new THREE.Mesh(options.sashGeometries.gasketHorizontal, this.sealMaterial!);
-      gasket.name = 'glazing-gasket';
-      gasket.position.set(0, y, 0);
-      sashGroup.add(gasket);
-    }
-
-    for (const x of [gasketVerticalX, -gasketVerticalX]) {
-      const gasket = new THREE.Mesh(options.sashGeometries.gasketVertical, this.sealMaterial!);
-      gasket.name = 'glazing-gasket';
-      gasket.position.set(x, 0, 0);
-      sashGroup.add(gasket);
-    }
+    sashGroup.add(
+      this.createInstancedTranslations('sash-rail', options.sashGeometries.rail, this.frameMaterial!, [
+        [0, railY, 0],
+        [0, -railY, 0],
+      ]),
+      this.createInstancedTranslations('sash-stile', options.sashGeometries.stile, this.frameMaterial!, [
+        [stileX, 0, 0],
+        [-stileX, 0, 0],
+      ]),
+      this.createInstancedTranslations(
+        'sash-corner-joint',
+        options.sashGeometries.cornerJoint,
+        this.mullionMaterial!,
+        cornerPositions,
+      ),
+      this.createInstancedTranslations(
+        'sash-bevel-bead',
+        options.sashGeometries.beadHorizontal,
+        this.mullionMaterial!,
+        beadHorizPositions,
+      ),
+      this.createInstancedTranslations(
+        'sash-bevel-bead',
+        options.sashGeometries.beadVertical,
+        this.mullionMaterial!,
+        beadVertPositions,
+      ),
+      this.createInstancedTranslations(
+        'glazing-gasket',
+        options.sashGeometries.gasketHorizontal,
+        this.sealMaterial!,
+        [
+          [0, gasketHorizontalY, 0],
+          [0, -gasketHorizontalY, 0],
+        ],
+      ),
+      this.createInstancedTranslations(
+        'glazing-gasket',
+        options.sashGeometries.gasketVertical,
+        this.sealMaterial!,
+        [
+          [gasketVerticalX, 0, 0],
+          [-gasketVerticalX, 0, 0],
+        ],
+      ),
+    );
 
     const pane = new THREE.Mesh(options.sashGeometries.pane, this.glassMaterial!);
     pane.name = 'glass-pane';
@@ -1538,21 +1662,26 @@ export class WindowPreview3dComponent {
 
     const fastenerY = geometries.height * 0.4;
     const fastenerZ = HANDLE_PLATE_DEPTH + FASTENER_DEPTH * 0.25;
-    for (const y of [fastenerY, -fastenerY]) {
-      const fastener = new THREE.Mesh(geometries.fastener, this.hardwareAccentMaterial!);
-      fastener.name = 'handle-fastener';
-      fastener.position.set(0, y, fastenerZ);
-      handleGroup.add(fastener);
-    }
+    handleGroup.add(
+      this.createInstancedTranslations(
+        'handle-fastener',
+        geometries.fastener,
+        this.hardwareAccentMaterial!,
+        [
+          [0, fastenerY, fastenerZ],
+          [0, -fastenerY, fastenerZ],
+        ],
+      ),
+    );
 
     const standoffOffsetY = geometries.height * 0.24;
     const standoffZ = HANDLE_PLATE_DEPTH + HANDLE_STAND_DEPTH / 2;
-    for (const y of [standoffOffsetY, -standoffOffsetY]) {
-      const standoff = new THREE.Mesh(geometries.standoff, this.handleMaterial!);
-      standoff.name = 'handle-standoff';
-      standoff.position.set(0, y, standoffZ);
-      handleGroup.add(standoff);
-    }
+    handleGroup.add(
+      this.createInstancedTranslations('handle-standoff', geometries.standoff, this.handleMaterial!, [
+        [0, standoffOffsetY, standoffZ],
+        [0, -standoffOffsetY, standoffZ],
+      ]),
+    );
 
     const gripZ = HANDLE_PLATE_DEPTH + HANDLE_STAND_DEPTH + HANDLE_GRIP_DEPTH / 2;
     const grip = new THREE.Mesh(geometries.grip, this.handleMaterial!);
@@ -1579,12 +1708,17 @@ export class WindowPreview3dComponent {
 
     const fastenerY = geometries.height * 0.36;
     const fastenerZ = LOCK_PLATE_DEPTH + FASTENER_DEPTH * 0.25;
-    for (const y of [fastenerY, -fastenerY]) {
-      const fastener = new THREE.Mesh(geometries.fastener, this.hardwareAccentMaterial!);
-      fastener.name = 'lock-fastener';
-      fastener.position.set(0, y, fastenerZ);
-      lockGroup.add(fastener);
-    }
+    lockGroup.add(
+      this.createInstancedTranslations(
+        'lock-fastener',
+        geometries.fastener,
+        this.hardwareAccentMaterial!,
+        [
+          [0, fastenerY, fastenerZ],
+          [0, -fastenerY, fastenerZ],
+        ],
+      ),
+    );
 
     const cylinder = new THREE.Mesh(geometries.cylinder, this.hardwareAccentMaterial!);
     cylinder.name = 'lock-cylinder';
@@ -1621,18 +1755,32 @@ export class WindowPreview3dComponent {
       return false;
     }
 
-    if (!forceRender && width === this.lastViewportWidth && height === this.lastViewportHeight) {
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    if (
+      !forceRender &&
+      width === this.lastViewportWidth &&
+      height === this.lastViewportHeight &&
+      pixelRatio === this.lastDevicePixelRatio
+    ) {
       return false;
     }
 
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    if (pixelRatio !== this.lastDevicePixelRatio || forceRender) {
+      this.lastDevicePixelRatio = pixelRatio;
+      this.renderer.setPixelRatio(pixelRatio);
+    }
     this.renderer.setSize(width, height, false);
 
     this.camera.aspect = width / height;
-    this.updateCameraFraming(!this.initialized);
+    if (!this.hasInitialFraming) {
+      this.updateCameraFraming(true);
+    } else {
+      this.updateCameraOnResize();
+    }
+
     if (forceRender) {
       this.render();
     } else {
@@ -1641,8 +1789,13 @@ export class WindowPreview3dComponent {
     return true;
   }
 
+  protected resetCameraFraming(): void {
+    this.updateCameraFraming(true);
+    this.requestRender();
+  }
+
   private updateCameraFraming(resetAngle: boolean): void {
-    if (!this.camera) {
+    if (!this.camera || this.lastViewportWidth === 0 || this.lastViewportHeight === 0) {
       return;
     }
 
@@ -1651,6 +1804,7 @@ export class WindowPreview3dComponent {
 
     if (resetAngle) {
       viewDirection.copy(CAMERA_DEFAULT_DIRECTION);
+      this.hasCustomZoom = false;
     } else {
       viewDirection.subVectors(this.camera.position, target);
       if (viewDirection.lengthSq() < 1e-6) {
@@ -1660,28 +1814,103 @@ export class WindowPreview3dComponent {
       }
     }
 
-    const distance = this.fitDistance(this.camera.aspect, viewDirection);
+    const fitDist = this.fitDistance(this.camera.aspect, viewDirection);
+    const minDistance = Math.max(0.35, fitDist * 0.35);
+    const maxDistance = Math.max(3.5, fitDist * 3.5);
+
+    let distance = fitDist;
+    if (!resetAngle && this.hasCustomZoom && this.baselineFitDistance !== null && this.baselineFitDistance > 0) {
+      const currentDistance = this.camera.position.distanceTo(target);
+      const zoomRatio = currentDistance / this.baselineFitDistance;
+      distance = Math.min(maxDistance, Math.max(minDistance, fitDist * zoomRatio));
+    }
+
+    this.baselineFitDistance = fitDist;
+    this.lastKnownCameraDistance = distance;
+    this.hasInitialFraming = true;
+
     this.camera.position.copy(target).addScaledVector(viewDirection, distance);
     this.camera.lookAt(target);
     this.camera.updateProjectionMatrix();
 
     if (this.controls) {
-      this.controls.minDistance = Math.max(0.35, distance * 0.35);
-      this.controls.maxDistance = Math.max(3.5, distance * 3.5);
-
-      const previousDamping = this.controls.enableDamping;
-      this.isFramingCamera = true;
-      this.controls.enableDamping = false;
-      try {
-        this.controls.update();
-      } finally {
-        this.controls.enableDamping = previousDamping;
-        this.isFramingCamera = false;
-      }
+      this.controls.minDistance = minDistance;
+      this.controls.maxDistance = maxDistance;
+      this.syncControlsWithoutDamping();
 
       if (resetAngle) {
         this.controls.saveState();
       }
+    }
+  }
+
+  private updateCameraOnResize(): void {
+    if (!this.camera) {
+      return;
+    }
+
+    const target = this.controls?.target ?? new THREE.Vector3(0, 0, 0);
+    const viewDirection = new THREE.Vector3().subVectors(this.camera.position, target);
+    const currentDistance = viewDirection.length();
+    if (currentDistance < 1e-3) {
+      viewDirection.copy(CAMERA_DEFAULT_DIRECTION);
+    } else {
+      viewDirection.divideScalar(currentDistance);
+    }
+
+    const nextFit = this.fitDistance(this.camera.aspect, viewDirection);
+    let minDistance = Math.max(0.35, nextFit * 0.35);
+    let maxDistance = Math.max(3.5, nextFit * 3.5);
+    let nextDistance = nextFit;
+
+    if (this.hasCustomZoom) {
+      nextDistance = currentDistance;
+      minDistance = Math.min(minDistance, nextDistance);
+      maxDistance = Math.max(maxDistance, nextDistance);
+    }
+
+    this.camera.position.copy(target).addScaledVector(viewDirection, nextDistance);
+    this.baselineFitDistance = nextFit;
+    this.lastKnownCameraDistance = nextDistance;
+    this.camera.lookAt(target);
+    this.camera.updateProjectionMatrix();
+
+    if (this.controls) {
+      this.controls.minDistance = minDistance;
+      this.controls.maxDistance = maxDistance;
+      this.syncControlsWithoutDamping();
+    }
+  }
+
+  private updateCustomZoomState(): void {
+    if (!this.camera || !this.hasInitialFraming) {
+      return;
+    }
+
+    const target = this.controls?.target ?? new THREE.Vector3(0, 0, 0);
+    const distance = this.camera.position.distanceTo(target);
+    if (
+      this.lastKnownCameraDistance !== null &&
+      Math.abs(distance - this.lastKnownCameraDistance) > 1e-4
+    ) {
+      this.hasCustomZoom = true;
+    }
+    this.lastKnownCameraDistance = distance;
+  }
+
+  private syncControlsWithoutDamping(): void {
+    if (!this.controls) {
+      return;
+    }
+
+    const previousDamping = this.controls.enableDamping;
+    this.isFramingCamera = true;
+    this.controls.enableDamping = false;
+    try {
+      this.controls.update();
+    } finally {
+      this.controls.enableDamping = previousDamping;
+      this.isFramingCamera = false;
     }
   }
 
@@ -1709,18 +1938,55 @@ export class WindowPreview3dComponent {
     return Math.max(forHeight, forWidth) + projD;
   }
 
+  private isPreviewVisible(): boolean {
+    return this.isPageVisible && this.isInViewport;
+  }
+
+  private pauseForVisibility(): void {
+    if (this.renderPending || this.controlsDamping || this.animationFrameId !== null) {
+      this.deferredRenderOnVisible = true;
+    }
+    if (this.animationFrameId !== null) {
+      window.cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+  }
+
+  private resumeIfVisible(): void {
+    if (!this.isPreviewVisible()) {
+      return;
+    }
+    if (this.deferredRenderOnVisible || this.renderPending || this.controlsDamping) {
+      this.deferredRenderOnVisible = false;
+      this.requestRender();
+    }
+  }
+
   private requestRender(): void {
-    if (!this.renderer || !this.scene || !this.camera || untracked(this.unavailable)) {
+    if (
+      !this.renderer ||
+      !this.scene ||
+      !this.camera ||
+      this.lastViewportWidth === 0 ||
+      this.lastViewportHeight === 0 ||
+      untracked(this.unavailable)
+    ) {
       return;
     }
 
     this.renderPending = true;
+    if (!this.isPreviewVisible()) {
+      this.deferredRenderOnVisible = true;
+      return;
+    }
+
     this.scheduleAnimationFrame();
   }
 
   private scheduleAnimationFrame(): void {
     if (
       this.animationFrameId !== null ||
+      !this.isPreviewVisible() ||
       !this.renderer ||
       !this.scene ||
       !this.camera ||
@@ -1735,6 +2001,7 @@ export class WindowPreview3dComponent {
   private stopAnimationLoop(): void {
     this.renderPending = false;
     this.controlsDamping = false;
+    this.deferredRenderOnVisible = false;
     if (this.animationFrameId !== null) {
       window.cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
@@ -1758,6 +2025,14 @@ export class WindowPreview3dComponent {
     return material;
   }
 
+  private clearWindowAssembly(): void {
+    for (const instancedMesh of this.instancedMeshDisposables) {
+      instancedMesh.dispose();
+    }
+    this.instancedMeshDisposables.clear();
+    this.windowGroup?.clear();
+  }
+
   private releaseGeometries(geometries: readonly THREE.BufferGeometry[]): void {
     for (const geometry of geometries) {
       this.geometryDisposables.delete(geometry);
@@ -1766,7 +2041,7 @@ export class WindowPreview3dComponent {
   }
 
   private disposeGeometries(): void {
-    this.windowGroup?.clear();
+    this.clearWindowAssembly();
     for (const geometry of this.geometryDisposables) {
       geometry.dispose();
     }
@@ -1781,9 +2056,23 @@ export class WindowPreview3dComponent {
 
   private dispose(): void {
     this.initialized = false;
+    this.hasInitialFraming = false;
+    this.hasCustomZoom = false;
+    this.baselineFitDistance = null;
+    this.lastKnownCameraDistance = null;
     this.lastViewportWidth = 0;
     this.lastViewportHeight = 0;
+    this.lastDevicePixelRatio = 0;
+    this.isPageVisible = true;
+    this.isInViewport = true;
     this.stopAnimationLoop();
+
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
 
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
