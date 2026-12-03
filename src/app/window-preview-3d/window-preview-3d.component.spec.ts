@@ -31,11 +31,15 @@ interface PreviewInternalState {
   frameMaterial: THREE.MeshStandardMaterial | null;
   mullionMaterial: THREE.MeshStandardMaterial | null;
   glassMaterial: THREE.MeshPhysicalMaterial | null;
+  handleMaterial: THREE.MeshStandardMaterial | null;
   geometryDisposables: Set<THREE.BufferGeometry>;
   materialDisposables: Set<THREE.Material>;
   animationFrameId: number | null;
   unavailable: () => boolean;
 }
+
+const EXPECTED_SHARED_GEOMETRY_COUNT = 12;
+const EXPECTED_PERSISTENT_MATERIAL_COUNT = 4;
 
 function createFakeRenderer(): FakeRendererHandle {
   const renderSpy = vi.fn();
@@ -162,10 +166,20 @@ describe('WindowPreview3dComponent', () => {
     return fixture.componentInstance as unknown as PreviewInternalState;
   }
 
+  function collectMeshes(group: THREE.Group): THREE.Mesh<THREE.BoxGeometry>[] {
+    const meshes: THREE.Mesh<THREE.BoxGeometry>[] = [];
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        meshes.push(obj as THREE.Mesh<THREE.BoxGeometry>);
+      }
+    });
+    return meshes;
+  }
+
   function expectPositiveBoxGeometries(group: THREE.Group): void {
-    expect(group.children.length).toBe(7);
-    for (const child of group.children) {
-      const mesh = child as THREE.Mesh<THREE.BoxGeometry>;
+    const meshes = collectMeshes(group);
+    expect(meshes.length).toBeGreaterThanOrEqual(25);
+    for (const mesh of meshes) {
       const { width, height, depth } = mesh.geometry.parameters;
       expect(width).toBeGreaterThan(0);
       expect(height).toBeGreaterThan(0);
@@ -284,6 +298,80 @@ describe('WindowPreview3dComponent', () => {
     expect(pmremDisposeSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('builds complete sliding window assembly with outer frame, dual tracks, overlapping sashes, meeting stile, glass panes and metallic handles', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+    const group = state.windowGroup!;
+
+    expectPositiveBoxGeometries(group);
+    expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+    expect(state.materialDisposables.size).toBe(EXPECTED_PERSISTENT_MATERIAL_COUNT);
+
+    // Outer frame + inner jamb reveals
+    const horizontalMembers = group.children.filter((c) => c.name === 'frame-horizontal');
+    const verticalMembers = group.children.filter((c) => c.name === 'frame-vertical');
+    const jambReveals = group.children.filter((c) => c.name === 'frame-jamb-reveal');
+    expect(horizontalMembers).toHaveLength(2);
+    expect(verticalMembers).toHaveLength(2);
+    expect(jambReveals).toHaveLength(2);
+    expect(
+      (horizontalMembers[0] as THREE.Mesh<THREE.BoxGeometry>).geometry.parameters.depth,
+    ).toBeCloseTo(0.088, 5);
+
+    // Top and bottom dual-channel tracks
+    const trackBottom = group.getObjectByName('track-bottom') as THREE.Group;
+    const trackTop = group.getObjectByName('track-top') as THREE.Group;
+    expect(trackBottom).toBeInstanceOf(THREE.Group);
+    expect(trackTop).toBeInstanceOf(THREE.Group);
+    expect(trackBottom.children.filter((c) => c.name === 'track-bottom-rib')).toHaveLength(3);
+    expect(trackTop.children.filter((c) => c.name === 'track-top-rib')).toHaveLength(3);
+
+    // Two distinct sliding sashes aligned on rear and front tracks with central overlap
+    const sashBack = group.getObjectByName('sash-back') as THREE.Group;
+    const sashFront = group.getObjectByName('sash-front') as THREE.Group;
+    expect(sashBack).toBeInstanceOf(THREE.Group);
+    expect(sashFront).toBeInstanceOf(THREE.Group);
+    expect(sashBack.position.z).toBeLessThan(0);
+    expect(sashFront.position.z).toBeGreaterThan(0);
+    expect(sashBack.position.x).toBeLessThan(0);
+    expect(sashFront.position.x).toBeGreaterThan(0);
+
+    const backRail = sashBack.getObjectByName('sash-rail') as THREE.Mesh<THREE.BoxGeometry>;
+    const frontRail = sashFront.getObjectByName('sash-rail') as THREE.Mesh<THREE.BoxGeometry>;
+    const sashHalfWidth = backRail.geometry.parameters.width / 2;
+    const backRightEdge = sashBack.position.x + sashHalfWidth;
+    const frontLeftEdge = sashFront.position.x - frontRail.geometry.parameters.width / 2;
+    expect(backRightEdge - frontLeftEdge).toBeCloseTo(0.024, 5);
+
+    // Central meeting stile interlock bridging the two sashes
+    const meetingStile = group.getObjectByName('meeting-stile') as THREE.Mesh<THREE.BoxGeometry>;
+    expect(meetingStile).toBeInstanceOf(THREE.Mesh);
+    expect(meetingStile.position.x).toBe(0);
+    expect(meetingStile.position.z).toBe(0);
+
+    // Glass panes recessed inside each sash on separate Z tracks
+    const backPane = sashBack.getObjectByName('glass-pane') as THREE.Mesh<THREE.BoxGeometry>;
+    const frontPane = sashFront.getObjectByName('glass-pane') as THREE.Mesh<THREE.BoxGeometry>;
+    expect(backPane.material).toBe(state.glassMaterial);
+    expect(frontPane.material).toBe(state.glassMaterial);
+    expect(backPane.geometry).toBe(frontPane.geometry);
+    expect(backPane.position.z).toBe(0);
+    expect(frontPane.position.z).toBe(0);
+
+    // Handles on both sashes using metallic handleMaterial
+    const backHandle = sashBack.getObjectByName('sash-handle') as THREE.Group;
+    const frontHandle = sashFront.getObjectByName('sash-handle') as THREE.Group;
+    expect(backHandle).toBeInstanceOf(THREE.Group);
+    expect(frontHandle).toBeInstanceOf(THREE.Group);
+    expect(backHandle.position.x).toBeLessThan(0);
+    expect(frontHandle.position.x).toBeGreaterThan(0);
+    const backGrip = backHandle.getObjectByName('handle-grip') as THREE.Mesh<THREE.BoxGeometry>;
+    const frontGrip = frontHandle.getObjectByName('handle-grip') as THREE.Mesh<THREE.BoxGeometry>;
+    expect(backGrip.material).toBe(state.handleMaterial);
+    expect(frontGrip.material).toBe(state.handleMaterial);
+    expect(state.handleMaterial!.metalness).toBeGreaterThan(0.8);
+  });
+
   it('positions camera at an angled perspective and configures OrbitControls with damping and safe bounds', async () => {
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
@@ -326,8 +414,8 @@ describe('WindowPreview3dComponent', () => {
     expect(vertical.geometry.parameters.height).toBeCloseTo(1.5 - 0.12, 5);
     expect(state.frameMaterial!.color.getHex()).toBe(0xa9743f);
     expect(state.glassMaterial!.color.getHex()).toBe(0x3b5859);
-    expect(state.geometryDisposables.size).toBe(4);
-    expect(state.materialDisposables.size).toBe(3);
+    expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+    expect(state.materialDisposables.size).toBe(EXPECTED_PERSISTENT_MATERIAL_COUNT);
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
     expect(MockResizeObserver.instances).toHaveLength(1);
   });
@@ -397,7 +485,7 @@ describe('WindowPreview3dComponent', () => {
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('rebuilds geometry, disposes each previous BufferGeometry once, keeps materials and controls functional on dimension changes', async () => {
+  it('rebuilds sliding assembly geometry, disposes each previous BufferGeometry once, keeps materials and controls functional on dimension changes', async () => {
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
 
@@ -407,7 +495,7 @@ describe('WindowPreview3dComponent', () => {
     const oldGeometrySpies = oldGeometries.map((g) => vi.spyOn(g, 'dispose'));
     const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
 
-    expect(oldGeometries).toHaveLength(4);
+    expect(oldGeometries).toHaveLength(EXPECTED_SHARED_GEOMETRY_COUNT);
 
     fake.renderSpy.mockClear();
     fixture.componentRef.setInput('width', 2400);
@@ -422,7 +510,7 @@ describe('WindowPreview3dComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     }
 
-    expect(state.geometryDisposables.size).toBe(4);
+    expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
     for (const oldGeometry of oldGeometries) {
       expect(state.geometryDisposables.has(oldGeometry)).toBe(false);
     }
@@ -434,13 +522,27 @@ describe('WindowPreview3dComponent', () => {
     const vertical = state.windowGroup!.children.find(
       (c) => c.name === 'frame-vertical',
     ) as THREE.Mesh<THREE.BoxGeometry>;
-    const pane = state.windowGroup!.children.find(
-      (c) => c.name === 'glass-pane',
+    const trackBase = state.windowGroup!.getObjectByName(
+      'track-bottom-base',
+    ) as THREE.Mesh<THREE.BoxGeometry>;
+    const sashFront = state.windowGroup!.getObjectByName('sash-front') as THREE.Group;
+    const pane = sashFront.getObjectByName('glass-pane') as THREE.Mesh<THREE.BoxGeometry>;
+    const meetingStile = state.windowGroup!.getObjectByName(
+      'meeting-stile',
     ) as THREE.Mesh<THREE.BoxGeometry>;
 
+    const expectedInnerWidth = 2.4 - 0.12;
+    const expectedInnerHeight = 1.6 - 0.12;
+    const expectedTrackSpan = expectedInnerWidth - 0.008 * 2;
+    const expectedSashWidth = (expectedTrackSpan + 0.024) / 2;
+    const expectedSashHeight = expectedInnerHeight - 0.005 * 2;
+
     expect(horizontal.geometry.parameters.width).toBeCloseTo(2.4, 5);
-    expect(vertical.geometry.parameters.height).toBeCloseTo(1.6 - 0.12, 5);
-    expect(pane.geometry.parameters.width).toBeCloseTo((2.4 - 0.12 - 0.06) / 2 - 0.01, 5);
+    expect(vertical.geometry.parameters.height).toBeCloseTo(expectedInnerHeight, 5);
+    expect(trackBase.geometry.parameters.width).toBeCloseTo(expectedTrackSpan, 5);
+    expect(meetingStile.geometry.parameters.height).toBeCloseTo(expectedSashHeight, 5);
+    expect(pane.geometry.parameters.width).toBeCloseTo(expectedSashWidth - 0.026 * 2, 5);
+    expect(pane.geometry.parameters.height).toBeCloseTo(expectedSashHeight - 0.026 * 2, 5);
     expect(state.camera!.position.length()).toBeGreaterThan(initialDistance);
     expect(state.controls).toBe(initialControlsRef);
     expect(state.controls!.enabled).toBe(true);
@@ -459,6 +561,8 @@ describe('WindowPreview3dComponent', () => {
     { label: 'negative', rawWidth: -500, rawHeight: -200, expectedWidthM: 0.3, expectedHeightM: 0.3 },
     { label: 'below minimum', rawWidth: 150, rawHeight: 250, expectedWidthM: 0.3, expectedHeightM: 0.3 },
     { label: 'above maximum', rawWidth: 5000, rawHeight: 4500, expectedWidthM: 4.0, expectedHeightM: 3.0 },
+    { label: 'extreme wide 4000x300', rawWidth: 4000, rawHeight: 300, expectedWidthM: 4.0, expectedHeightM: 0.3 },
+    { label: 'extreme tall 300x3000', rawWidth: 300, rawHeight: 3000, expectedWidthM: 0.3, expectedHeightM: 3.0 },
   ])(
     'sanitizes $label dimensions and produces strictly positive BoxGeometries',
     async ({ rawWidth, rawHeight, expectedWidthM, expectedHeightM }) => {

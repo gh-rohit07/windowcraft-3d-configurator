@@ -83,18 +83,37 @@ const MAX_WIDTH_MM = 4000;
 const MIN_HEIGHT_MM = 300;
 const MAX_HEIGHT_MM = 3000;
 
-/** Outer frame: 60 mm profile, 70 mm deep. */
+/** Outer frame: 60 mm face profile, 88 mm deep to house dual sliding tracks. */
 const FRAME_PROFILE = 0.06;
-const FRAME_DEPTH = 0.07;
+const FRAME_DEPTH = 0.088;
+const JAMB_REVEAL_WIDTH = 0.008;
+const JAMB_REVEAL_DEPTH = 0.072;
 
-/** Central aluminium mullion. */
-const MULLION_WIDTH = 0.06;
-const MULLION_DEPTH = 0.055;
+/** Top and bottom dual-channel sliding tracks. */
+const TRACK_BASE_HEIGHT = 0.005;
+const TRACK_BASE_DEPTH = 0.064;
+const TRACK_RIB_HEIGHT = 0.009;
+const TRACK_RIB_THICKNESS = 0.005;
+const TRACK_RIB_OUTER_Z = 0.029;
+const TRACK_OFFSET_Z = 0.0145;
 
-/** Glass: 10 mm thick, 5 mm clearance, 16 mm behind the frame front face. */
+/** Sliding sashes: 26 mm face profile, 22 mm deep, with 24 mm central meeting overlap. */
+const SASH_PROFILE = 0.026;
+const SASH_DEPTH = 0.022;
+const MEETING_STILE_OVERLAP = 0.024;
+const INTERLOCK_WIDTH = 0.012;
+const INTERLOCK_DEPTH = 0.01;
+
+/** Glass: 10 mm thick, seated inside each sash frame. */
 const GLASS_THICKNESS = 0.01;
-const GLASS_GAP = 0.005;
-const GLASS_RECESS = 0.016;
+
+/** Metallic hardware handles mounted on each sash's pull stile. */
+const HANDLE_PLATE_WIDTH = 0.014;
+const HANDLE_PLATE_DEPTH = 0.004;
+const HANDLE_STAND_DEPTH = 0.008;
+const HANDLE_GRIP_WIDTH = 0.01;
+const HANDLE_GRIP_DEPTH = 0.01;
+const HANDLE_COLOR = 0xd0d7e2;
 
 const BACKGROUND_COLOR = 0xeef1f6;
 const ENVIRONMENT_INTENSITY = 0.75;
@@ -239,6 +258,13 @@ const GLASS_PRESETS: ReadonlyMap<string, GlassMaterialPreset> = new Map([
   ],
 ]);
 
+interface HandleGeometries {
+  readonly plate: THREE.BoxGeometry;
+  readonly standoff: THREE.BoxGeometry;
+  readonly grip: THREE.BoxGeometry;
+  readonly height: number;
+}
+
 @Component({
   selector: 'app-window-preview-3d',
   standalone: true,
@@ -273,6 +299,7 @@ export class WindowPreview3dComponent {
   private frameMaterial: THREE.MeshStandardMaterial | null = null;
   private mullionMaterial: THREE.MeshStandardMaterial | null = null;
   private glassMaterial: THREE.MeshPhysicalMaterial | null = null;
+  private handleMaterial: THREE.MeshStandardMaterial | null = null;
 
   private initialized = false;
   private isUpdatingControls = false;
@@ -486,6 +513,14 @@ export class WindowPreview3dComponent {
         depthWrite: false,
       }),
     );
+    this.handleMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: HANDLE_COLOR,
+        metalness: 0.88,
+        roughness: 0.22,
+        envMapIntensity: 1.25,
+      }),
+    );
 
     this.applyFrameColor(this.frameColor());
     this.applyGlassType(this.glassType());
@@ -523,13 +558,18 @@ export class WindowPreview3dComponent {
     this.glassMaterial.envMapIntensity = preset.envMapIntensity;
   }
 
-  /** Outer frame, central mullion and two glass panes, all centred on the origin. */
+  /**
+   * Two-panel sliding window assembly centred on the origin:
+   * outer frame with jamb reveals, dual top/bottom tracks, overlapping front/back sashes,
+   * central meeting-stile interlock, recessed glass panes and metallic handles.
+   */
   private rebuildWindowGeometry(): void {
     if (
       !this.windowGroup ||
       !this.frameMaterial ||
       !this.mullionMaterial ||
-      !this.glassMaterial
+      !this.glassMaterial ||
+      !this.handleMaterial
     ) {
       return;
     }
@@ -542,55 +582,244 @@ export class WindowPreview3dComponent {
     this.currentWidthM = widthM;
     this.currentHeightM = heightM;
 
-    const glazedWidth = widthM - FRAME_PROFILE * 2;
-    const glazedHeight = heightM - FRAME_PROFILE * 2;
-    const paneWidth = (glazedWidth - MULLION_WIDTH) / 2 - GLASS_GAP * 2;
-    const paneHeight = glazedHeight - GLASS_GAP * 2;
-    const paneOffset = MULLION_WIDTH / 2 + GLASS_GAP + paneWidth / 2;
-    const paneZ = FRAME_DEPTH / 2 - GLASS_RECESS - GLASS_THICKNESS / 2;
+    const innerWidth = widthM - FRAME_PROFILE * 2;
+    const innerHeight = heightM - FRAME_PROFILE * 2;
+    const trackSpan = innerWidth - JAMB_REVEAL_WIDTH * 2;
+    const sashWidth = (trackSpan + MEETING_STILE_OVERLAP) / 2;
+    const sashHeight = innerHeight - TRACK_BASE_HEIGHT * 2;
+    const paneWidth = sashWidth - SASH_PROFILE * 2;
+    const paneHeight = sashHeight - SASH_PROFILE * 2;
+
+    this.buildOuterFrame(this.windowGroup, widthM, heightM, innerWidth, innerHeight);
+    this.buildSlidingTracks(this.windowGroup, trackSpan, innerHeight);
+    this.buildMeetingStile(this.windowGroup, sashHeight);
+
+    const sashRailGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(sashWidth, SASH_PROFILE, SASH_DEPTH),
+    );
+    const sashStileGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(SASH_PROFILE, paneHeight, SASH_DEPTH),
+    );
+    const paneGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(paneWidth, paneHeight, GLASS_THICKNESS),
+    );
+
+    const handleHeight = Math.min(0.14, Math.max(0.055, paneHeight * 0.32));
+    const handleGeometries: HandleGeometries = {
+      plate: this.trackGeometry(
+        new THREE.BoxGeometry(HANDLE_PLATE_WIDTH, handleHeight, HANDLE_PLATE_DEPTH),
+      ),
+      standoff: this.trackGeometry(
+        new THREE.BoxGeometry(HANDLE_GRIP_WIDTH, HANDLE_GRIP_WIDTH, HANDLE_STAND_DEPTH),
+      ),
+      grip: this.trackGeometry(
+        new THREE.BoxGeometry(HANDLE_GRIP_WIDTH, handleHeight * 0.78, HANDLE_GRIP_DEPTH),
+      ),
+      height: handleHeight,
+    };
+
+    const sashOffsetX = (trackSpan - sashWidth) / 2;
+
+    this.windowGroup.add(
+      this.buildSlidingSash({
+        name: 'sash-back',
+        x: -sashOffsetX,
+        z: -TRACK_OFFSET_Z,
+        sashWidth,
+        sashHeight,
+        handleSide: -1,
+        railGeometry: sashRailGeometry,
+        stileGeometry: sashStileGeometry,
+        paneGeometry,
+        handleGeometries,
+      }),
+      this.buildSlidingSash({
+        name: 'sash-front',
+        x: sashOffsetX,
+        z: TRACK_OFFSET_Z,
+        sashWidth,
+        sashHeight,
+        handleSide: 1,
+        railGeometry: sashRailGeometry,
+        stileGeometry: sashStileGeometry,
+        paneGeometry,
+        handleGeometries,
+      }),
+    );
+  }
+
+  private buildOuterFrame(
+    parent: THREE.Group,
+    widthM: number,
+    heightM: number,
+    innerWidth: number,
+    innerHeight: number,
+  ): void {
+    if (!this.frameMaterial || !this.mullionMaterial) {
+      return;
+    }
 
     const horizontalGeometry = this.trackGeometry(
       new THREE.BoxGeometry(widthM, FRAME_PROFILE, FRAME_DEPTH),
     );
     const verticalGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(FRAME_PROFILE, glazedHeight, FRAME_DEPTH),
+      new THREE.BoxGeometry(FRAME_PROFILE, innerHeight, FRAME_DEPTH),
+    );
+    const jambRevealGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(JAMB_REVEAL_WIDTH, innerHeight, JAMB_REVEAL_DEPTH),
     );
 
     const frameY = heightM / 2 - FRAME_PROFILE / 2;
     const frameX = widthM / 2 - FRAME_PROFILE / 2;
+    const revealX = innerWidth / 2 - JAMB_REVEAL_WIDTH / 2;
 
     for (const y of [frameY, -frameY]) {
       const member = new THREE.Mesh(horizontalGeometry, this.frameMaterial);
       member.name = 'frame-horizontal';
       member.position.set(0, y, 0);
-      this.windowGroup.add(member);
+      parent.add(member);
     }
 
     for (const x of [frameX, -frameX]) {
       const member = new THREE.Mesh(verticalGeometry, this.frameMaterial);
       member.name = 'frame-vertical';
       member.position.set(x, 0, 0);
-      this.windowGroup.add(member);
+      parent.add(member);
     }
 
-    const mullionGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(MULLION_WIDTH, glazedHeight, MULLION_DEPTH),
-    );
-    const mullion = new THREE.Mesh(mullionGeometry, this.mullionMaterial);
-    mullion.name = 'mullion';
-    mullion.position.set(0, 0, 0);
-    this.windowGroup.add(mullion);
-
-    const paneGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(paneWidth, paneHeight, GLASS_THICKNESS),
-    );
-
-    for (const x of [paneOffset, -paneOffset]) {
-      const pane = new THREE.Mesh(paneGeometry, this.glassMaterial);
-      pane.name = 'glass-pane';
-      pane.position.set(x, 0, paneZ);
-      this.windowGroup.add(pane);
+    for (const x of [revealX, -revealX]) {
+      const reveal = new THREE.Mesh(jambRevealGeometry, this.mullionMaterial);
+      reveal.name = 'frame-jamb-reveal';
+      reveal.position.set(x, 0, 0);
+      parent.add(reveal);
     }
+  }
+
+  private buildSlidingTracks(parent: THREE.Group, trackSpan: number, innerHeight: number): void {
+    if (!this.mullionMaterial) {
+      return;
+    }
+
+    const baseGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(trackSpan, TRACK_BASE_HEIGHT, TRACK_BASE_DEPTH),
+    );
+    const ribGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(trackSpan, TRACK_RIB_HEIGHT, TRACK_RIB_THICKNESS),
+    );
+
+    const trackConfigs: ReadonlyArray<{ readonly name: string; readonly direction: 1 | -1 }> = [
+      { name: 'track-bottom', direction: 1 },
+      { name: 'track-top', direction: -1 },
+    ];
+
+    for (const config of trackConfigs) {
+      const trackGroup = new THREE.Group();
+      trackGroup.name = config.name;
+
+      const edgeY = (-config.direction * innerHeight) / 2;
+      const base = new THREE.Mesh(baseGeometry, this.mullionMaterial);
+      base.name = `${config.name}-base`;
+      base.position.set(0, edgeY + config.direction * (TRACK_BASE_HEIGHT / 2), 0);
+      trackGroup.add(base);
+
+      for (const z of [-TRACK_RIB_OUTER_Z, 0, TRACK_RIB_OUTER_Z]) {
+        const rib = new THREE.Mesh(ribGeometry, this.mullionMaterial);
+        rib.name = `${config.name}-rib`;
+        rib.position.set(
+          0,
+          edgeY + config.direction * (TRACK_BASE_HEIGHT + TRACK_RIB_HEIGHT / 2),
+          z,
+        );
+        trackGroup.add(rib);
+      }
+
+      parent.add(trackGroup);
+    }
+  }
+
+  private buildMeetingStile(parent: THREE.Group, sashHeight: number): void {
+    if (!this.mullionMaterial) {
+      return;
+    }
+
+    const interlockGeometry = this.trackGeometry(
+      new THREE.BoxGeometry(INTERLOCK_WIDTH, sashHeight, INTERLOCK_DEPTH),
+    );
+    const interlock = new THREE.Mesh(interlockGeometry, this.mullionMaterial);
+    interlock.name = 'meeting-stile';
+    interlock.position.set(0, 0, 0);
+    parent.add(interlock);
+  }
+
+  private buildSlidingSash(options: {
+    readonly name: string;
+    readonly x: number;
+    readonly z: number;
+    readonly sashWidth: number;
+    readonly sashHeight: number;
+    readonly handleSide: 1 | -1;
+    readonly railGeometry: THREE.BoxGeometry;
+    readonly stileGeometry: THREE.BoxGeometry;
+    readonly paneGeometry: THREE.BoxGeometry;
+    readonly handleGeometries: HandleGeometries;
+  }): THREE.Group {
+    const sashGroup = new THREE.Group();
+    sashGroup.name = options.name;
+    sashGroup.position.set(options.x, 0, options.z);
+
+    const railY = options.sashHeight / 2 - SASH_PROFILE / 2;
+    const stileX = options.sashWidth / 2 - SASH_PROFILE / 2;
+
+    for (const y of [railY, -railY]) {
+      const rail = new THREE.Mesh(options.railGeometry, this.frameMaterial!);
+      rail.name = 'sash-rail';
+      rail.position.set(0, y, 0);
+      sashGroup.add(rail);
+    }
+
+    for (const x of [stileX, -stileX]) {
+      const stile = new THREE.Mesh(options.stileGeometry, this.frameMaterial!);
+      stile.name = 'sash-stile';
+      stile.position.set(x, 0, 0);
+      sashGroup.add(stile);
+    }
+
+    const pane = new THREE.Mesh(options.paneGeometry, this.glassMaterial!);
+    pane.name = 'glass-pane';
+    pane.position.set(0, 0, 0);
+    sashGroup.add(pane);
+
+    const handleGroup = this.buildHandle(options.handleGeometries);
+    handleGroup.position.set(options.handleSide * stileX, 0, SASH_DEPTH / 2);
+    sashGroup.add(handleGroup);
+
+    return sashGroup;
+  }
+
+  private buildHandle(geometries: HandleGeometries): THREE.Group {
+    const handleGroup = new THREE.Group();
+    handleGroup.name = 'sash-handle';
+
+    const plate = new THREE.Mesh(geometries.plate, this.handleMaterial!);
+    plate.name = 'handle-plate';
+    plate.position.set(0, 0, HANDLE_PLATE_DEPTH / 2);
+    handleGroup.add(plate);
+
+    const standoffOffsetY = geometries.height * 0.28;
+    const standoffZ = HANDLE_PLATE_DEPTH + HANDLE_STAND_DEPTH / 2;
+    for (const y of [standoffOffsetY, -standoffOffsetY]) {
+      const standoff = new THREE.Mesh(geometries.standoff, this.handleMaterial!);
+      standoff.name = 'handle-standoff';
+      standoff.position.set(0, y, standoffZ);
+      handleGroup.add(standoff);
+    }
+
+    const grip = new THREE.Mesh(geometries.grip, this.handleMaterial!);
+    grip.name = 'handle-grip';
+    grip.position.set(0, 0, HANDLE_PLATE_DEPTH + HANDLE_STAND_DEPTH + HANDLE_GRIP_DEPTH / 2);
+    handleGroup.add(grip);
+
+    return handleGroup;
   }
 
   private clampMm(value: number, min: number, max: number, fallback: number): number {
@@ -716,7 +945,7 @@ export class WindowPreview3dComponent {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private trackGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  private trackGeometry<T extends THREE.BufferGeometry>(geometry: T): T {
     this.geometryDisposables.add(geometry);
     return geometry;
   }
@@ -775,6 +1004,7 @@ export class WindowPreview3dComponent {
     this.frameMaterial = null;
     this.mullionMaterial = null;
     this.glassMaterial = null;
+    this.handleMaterial = null;
 
     try {
       this.renderer?.dispose();
