@@ -1,8 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  SCENE_ENVIRONMENT_FACTORY,
+  SceneEnvironmentHandle,
   WEBGL_RENDERER_FACTORY,
   WindowPreview3dComponent,
 } from './window-preview-3d.component';
@@ -15,10 +18,15 @@ interface FakeRendererHandle {
   setSizeSpy: ReturnType<typeof vi.fn>;
 }
 
+interface FakeEnvironmentHandle extends SceneEnvironmentHandle {
+  disposeSpy: ReturnType<typeof vi.fn>;
+}
+
 interface PreviewInternalState {
   scene: THREE.Scene | null;
   camera: THREE.PerspectiveCamera | null;
   controls: OrbitControls | null;
+  environmentHandle: SceneEnvironmentHandle | null;
   windowGroup: THREE.Group | null;
   frameMaterial: THREE.MeshStandardMaterial | null;
   mullionMaterial: THREE.MeshStandardMaterial | null;
@@ -37,6 +45,8 @@ function createFakeRenderer(): FakeRendererHandle {
 
   const renderer = {
     outputColorSpace: THREE.SRGBColorSpace,
+    toneMapping: THREE.NoToneMapping,
+    toneMappingExposure: 1,
     setPixelRatio: vi.fn(),
     setSize: setSizeSpy,
     render: renderSpy,
@@ -45,6 +55,16 @@ function createFakeRenderer(): FakeRendererHandle {
   } as unknown as THREE.WebGLRenderer;
 
   return { renderer, renderSpy, disposeSpy, forceContextLossSpy, setSizeSpy };
+}
+
+function createFakeEnvironment(): FakeEnvironmentHandle {
+  const texture = new THREE.Texture();
+  const disposeSpy = vi.fn(() => texture.dispose());
+  return {
+    texture,
+    dispose: disposeSpy,
+    disposeSpy,
+  };
 }
 
 class MockResizeObserver {
@@ -64,6 +84,8 @@ class MockResizeObserver {
 
 describe('WindowPreview3dComponent', () => {
   let fake: FakeRendererHandle;
+  let fakeEnvironments: FakeEnvironmentHandle[];
+  let environmentFactorySpy: ReturnType<typeof vi.fn>;
   let originalResizeObserver: typeof ResizeObserver;
 
   beforeEach(() => {
@@ -71,6 +93,12 @@ describe('WindowPreview3dComponent', () => {
     originalResizeObserver = globalThis.ResizeObserver;
     globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
     fake = createFakeRenderer();
+    fakeEnvironments = [];
+    environmentFactorySpy = vi.fn(() => {
+      const handle = createFakeEnvironment();
+      fakeEnvironments.push(handle);
+      return handle;
+    });
   });
 
   afterEach(() => {
@@ -93,6 +121,10 @@ describe('WindowPreview3dComponent', () => {
         {
           provide: WEBGL_RENDERER_FACTORY,
           useValue: () => fake.renderer,
+        },
+        {
+          provide: SCENE_ENVIRONMENT_FACTORY,
+          useValue: environmentFactorySpy,
         },
       ],
     }).compileComponents();
@@ -176,11 +208,80 @@ describe('WindowPreview3dComponent', () => {
     expect(fallback).not.toBeNull();
     expect(state.scene).toBeNull();
     expect(state.controls).toBeNull();
+    expect(state.environmentHandle).toBeNull();
     expect(state.windowGroup).toBeNull();
     expect(state.geometryDisposables.size).toBe(0);
     expect(state.materialDisposables.size).toBe(0);
+    expect(fakeEnvironments[0].disposeSpy).toHaveBeenCalledTimes(1);
     expect(fake.disposeSpy).toHaveBeenCalledTimes(1);
     expect(fake.forceContextLossSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('configures ACESFilmicToneMapping, environment reflections and neutral studio lighting', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    expect(fake.renderer.toneMapping).toBe(THREE.ACESFilmicToneMapping);
+    expect(fake.renderer.toneMappingExposure).toBe(1);
+    expect(environmentFactorySpy).toHaveBeenCalledTimes(1);
+    expect(state.scene!.environment).toBe(fakeEnvironments[0].texture);
+    expect(state.scene!.environmentIntensity).toBeCloseTo(0.75, 3);
+
+    const hemisphereLights = state.scene!.children.filter(
+      (c): c is THREE.HemisphereLight => c instanceof THREE.HemisphereLight,
+    );
+    const directionalLights = state.scene!.children.filter(
+      (c): c is THREE.DirectionalLight => c instanceof THREE.DirectionalLight,
+    );
+
+    expect(hemisphereLights).toHaveLength(1);
+    expect(hemisphereLights[0].intensity).toBeCloseTo(0.45, 3);
+    expect(directionalLights).toHaveLength(2);
+  });
+
+  it('default SCENE_ENVIRONMENT_FACTORY generates PMREM from RoomEnvironment and disposes generator and room scene', () => {
+    const factory = TestBed.inject(SCENE_ENVIRONMENT_FACTORY);
+    const renderTargetTexture = new THREE.Texture();
+    const fakeRenderTarget = {
+      texture: renderTargetTexture,
+      dispose: vi.fn(),
+    } as unknown as THREE.WebGLCubeRenderTarget;
+
+    const fromSceneSpy = vi
+      .spyOn(THREE.PMREMGenerator.prototype, 'fromScene')
+      .mockReturnValue(fakeRenderTarget);
+    const pmremDisposeSpy = vi
+      .spyOn(THREE.PMREMGenerator.prototype, 'dispose')
+      .mockImplementation(() => {});
+    const roomDisposeSpy = vi.spyOn(RoomEnvironment.prototype, 'dispose');
+
+    const handle = factory(fake.renderer);
+
+    expect(fromSceneSpy).toHaveBeenCalledTimes(1);
+    expect(fromSceneSpy.mock.calls[0][0]).toBeInstanceOf(RoomEnvironment);
+    expect(fromSceneSpy.mock.calls[0][1]).toBeCloseTo(0.04, 3);
+    expect(roomDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(pmremDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(handle.texture).toBe(renderTargetTexture);
+
+    handle.dispose();
+    expect(fakeRenderTarget.dispose).toHaveBeenCalledTimes(1);
+    renderTargetTexture.dispose();
+  });
+
+  it('default SCENE_ENVIRONMENT_FACTORY still disposes RoomEnvironment and PMREMGenerator if generation throws', () => {
+    const factory = TestBed.inject(SCENE_ENVIRONMENT_FACTORY);
+    vi.spyOn(THREE.PMREMGenerator.prototype, 'fromScene').mockImplementation(() => {
+      throw new Error('PMREM failed');
+    });
+    const pmremDisposeSpy = vi
+      .spyOn(THREE.PMREMGenerator.prototype, 'dispose')
+      .mockImplementation(() => {});
+    const roomDisposeSpy = vi.spyOn(RoomEnvironment.prototype, 'dispose');
+
+    expect(() => factory(fake.renderer)).toThrow('PMREM failed');
+    expect(roomDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(pmremDisposeSpy).toHaveBeenCalledTimes(1);
   });
 
   it('positions camera at an angled perspective and configures OrbitControls with damping and safe bounds', async () => {
@@ -224,7 +325,7 @@ describe('WindowPreview3dComponent', () => {
     expect(horizontal.geometry.parameters.width).toBeCloseTo(2.4, 5);
     expect(vertical.geometry.parameters.height).toBeCloseTo(1.5 - 0.12, 5);
     expect(state.frameMaterial!.color.getHex()).toBe(0xa9743f);
-    expect(state.glassMaterial!.color.getHex()).toBe(0x62807e);
+    expect(state.glassMaterial!.color.getHex()).toBe(0x3b5859);
     expect(state.geometryDisposables.size).toBe(4);
     expect(state.materialDisposables.size).toBe(3);
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
@@ -386,47 +487,57 @@ describe('WindowPreview3dComponent', () => {
     {
       name: 'Anthracite',
       color: 0x3b4148,
-      metalness: 0.35,
-      roughness: 0.5,
-      mullionColor: 0x4a5158,
-      mullionMetalness: 0.45,
-      mullionRoughness: 0.45,
+      metalness: 0.25,
+      roughness: 0.48,
+      envMapIntensity: 0.85,
+      mullionColor: 0x474e56,
+      mullionMetalness: 0.35,
+      mullionRoughness: 0.42,
+      mullionEnvMapIntensity: 0.9,
     },
     {
       name: 'White',
       color: 0xeef1f5,
-      metalness: 0.1,
-      roughness: 0.4,
-      mullionColor: 0xe3e7ed,
-      mullionMetalness: 0.15,
-      mullionRoughness: 0.38,
+      metalness: 0.04,
+      roughness: 0.36,
+      envMapIntensity: 0.65,
+      mullionColor: 0xe2e6ec,
+      mullionMetalness: 0.06,
+      mullionRoughness: 0.34,
+      mullionEnvMapIntensity: 0.7,
     },
     {
       name: 'Jet Black',
       color: 0x16181d,
-      metalness: 0.3,
-      roughness: 0.45,
+      metalness: 0.22,
+      roughness: 0.42,
+      envMapIntensity: 0.9,
       mullionColor: 0x22262e,
-      mullionMetalness: 0.4,
-      mullionRoughness: 0.42,
+      mullionMetalness: 0.3,
+      mullionRoughness: 0.38,
+      mullionEnvMapIntensity: 0.95,
     },
     {
       name: 'Aluminium Grey',
       color: 0x98a1a8,
-      metalness: 0.6,
-      roughness: 0.35,
+      metalness: 0.78,
+      roughness: 0.28,
+      envMapIntensity: 1.1,
       mullionColor: 0xa6afb6,
-      mullionMetalness: 0.65,
-      mullionRoughness: 0.32,
+      mullionMetalness: 0.82,
+      mullionRoughness: 0.26,
+      mullionEnvMapIntensity: 1.15,
     },
     {
       name: 'Golden Oak',
       color: 0xa9743f,
-      metalness: 0.05,
-      roughness: 0.65,
+      metalness: 0.02,
+      roughness: 0.62,
+      envMapIntensity: 0.55,
       mullionColor: 0x996736,
-      mullionMetalness: 0.08,
-      mullionRoughness: 0.6,
+      mullionMetalness: 0.03,
+      mullionRoughness: 0.58,
+      mullionEnvMapIntensity: 0.55,
     },
   ])(
     'updates existing frame and mullion materials in place for $name without rebuilding geometry',
@@ -435,9 +546,11 @@ describe('WindowPreview3dComponent', () => {
       color,
       metalness,
       roughness,
+      envMapIntensity,
       mullionColor,
       mullionMetalness,
       mullionRoughness,
+      mullionEnvMapIntensity,
     }) => {
       const fixture = await setupComponent();
       const state = getSceneState(fixture);
@@ -461,10 +574,12 @@ describe('WindowPreview3dComponent', () => {
       expect(state.frameMaterial!.color.getHex()).toBe(color);
       expect(state.frameMaterial!.metalness).toBeCloseTo(metalness, 3);
       expect(state.frameMaterial!.roughness).toBeCloseTo(roughness, 3);
+      expect(state.frameMaterial!.envMapIntensity).toBeCloseTo(envMapIntensity, 3);
 
       expect(state.mullionMaterial!.color.getHex()).toBe(mullionColor);
       expect(state.mullionMaterial!.metalness).toBeCloseTo(mullionMetalness, 3);
       expect(state.mullionMaterial!.roughness).toBeCloseTo(mullionRoughness, 3);
+      expect(state.mullionMaterial!.envMapIntensity).toBeCloseTo(mullionEnvMapIntensity, 3);
 
       expect([...state.geometryDisposables]).toEqual(existingGeometries);
       for (const spy of geometryDisposeSpies) {
@@ -477,39 +592,56 @@ describe('WindowPreview3dComponent', () => {
   it.each([
     {
       name: 'Double Glazing',
-      color: 0xa8c4da,
-      opacity: 0.32,
-      roughness: 0.08,
+      color: 0xc2dce8,
+      opacity: 0.24,
+      roughness: 0.04,
       clearcoat: 1,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.03,
+      reflectivity: 0.85,
+      envMapIntensity: 1.4,
     },
     {
       name: 'Triple Glazing',
-      color: 0x8fb8d0,
-      opacity: 0.42,
-      roughness: 0.07,
+      color: 0x8cb8cc,
+      opacity: 0.36,
+      roughness: 0.04,
       clearcoat: 1,
-      clearcoatRoughness: 0.04,
+      clearcoatRoughness: 0.02,
+      reflectivity: 0.95,
+      envMapIntensity: 1.65,
     },
     {
       name: 'Laminated Safety Glass',
-      color: 0xd6e6f0,
-      opacity: 0.48,
-      roughness: 0.18,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      color: 0xe3edf2,
+      opacity: 0.46,
+      roughness: 0.22,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.14,
+      reflectivity: 0.65,
+      envMapIntensity: 1,
     },
     {
       name: 'Tinted Solar Glass',
-      color: 0x62807e,
+      color: 0x3b5859,
       opacity: 0.62,
-      roughness: 0.06,
+      roughness: 0.05,
       clearcoat: 1,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.03,
+      reflectivity: 0.95,
+      envMapIntensity: 1.7,
     },
   ])(
     'updates existing glass material properties in place for $name without rebuilding geometry',
-    async ({ name, color, opacity, roughness, clearcoat, clearcoatRoughness }) => {
+    async ({
+      name,
+      color,
+      opacity,
+      roughness,
+      clearcoat,
+      clearcoatRoughness,
+      reflectivity,
+      envMapIntensity,
+    }) => {
       const fixture = await setupComponent();
       const state = getSceneState(fixture);
 
@@ -535,6 +667,8 @@ describe('WindowPreview3dComponent', () => {
       expect(state.glassMaterial!.roughness).toBeCloseTo(roughness, 3);
       expect(state.glassMaterial!.clearcoat).toBeCloseTo(clearcoat, 3);
       expect(state.glassMaterial!.clearcoatRoughness).toBeCloseTo(clearcoatRoughness, 3);
+      expect(state.glassMaterial!.reflectivity).toBeCloseTo(reflectivity, 3);
+      expect(state.glassMaterial!.envMapIntensity).toBeCloseTo(envMapIntensity, 3);
 
       expect([...state.geometryDisposables]).toEqual(existingGeometries);
       for (const spy of geometryDisposeSpies) {
@@ -544,7 +678,7 @@ describe('WindowPreview3dComponent', () => {
     },
   );
 
-  it('handles webglcontextlost and webglcontextrestored without duplicating controls, listeners or resources', async () => {
+  it('handles webglcontextlost and webglcontextrestored without duplicating controls, listeners or leaking environment targets', async () => {
     vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
     const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
 
@@ -585,6 +719,9 @@ describe('WindowPreview3dComponent', () => {
     expect(state.unavailable()).toBe(false);
     expect(state.controls).toBe(controlsRef);
     expect(state.controls!.enabled).toBe(true);
+    expect(fakeEnvironments).toHaveLength(2);
+    expect(fakeEnvironments[0].disposeSpy).toHaveBeenCalledTimes(1);
+    expect(state.scene!.environment).toBe(fakeEnvironments[1].texture);
     expect((fixture.nativeElement as HTMLElement).querySelector('.preview-fallback')).toBeNull();
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
     expect(addListenerSpy).not.toHaveBeenCalled();
@@ -593,7 +730,7 @@ describe('WindowPreview3dComponent', () => {
     expect(MockResizeObserver.instances).toHaveLength(1);
   });
 
-  it('disposes OrbitControls, animation loop, geometries, materials, observers, listeners and renderer on destroy', async () => {
+  it('disposes environment map, OrbitControls, animation loop, geometries, materials, observers, listeners and renderer on destroy', async () => {
     vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(99);
     const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
 
@@ -614,6 +751,8 @@ describe('WindowPreview3dComponent', () => {
     expect(state.animationFrameId).toBeNull();
     expect(controlsDisposeSpy).toHaveBeenCalledTimes(1);
     expect(state.controls).toBeNull();
+    expect(state.environmentHandle).toBeNull();
+    expect(fakeEnvironments[0].disposeSpy).toHaveBeenCalledTimes(1);
     for (const spy of [...geometrySpies, ...materialSpies]) {
       expect(spy).toHaveBeenCalledTimes(1);
     }

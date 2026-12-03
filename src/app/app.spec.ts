@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app';
 import {
+  SCENE_ENVIRONMENT_FACTORY,
   WEBGL_RENDERER_FACTORY,
   WindowPreview3dComponent,
 } from './window-preview-3d/window-preview-3d.component';
@@ -38,6 +39,13 @@ describe('App', () => {
         {
           provide: WEBGL_RENDERER_FACTORY,
           useValue: () => createFakeRenderer(),
+        },
+        {
+          provide: SCENE_ENVIRONMENT_FACTORY,
+          useValue: () => {
+            const texture = new THREE.Texture();
+            return { texture, dispose: () => texture.dispose() };
+          },
         },
       ],
     }).compileComponents();
@@ -133,7 +141,7 @@ describe('App', () => {
     expect(horizontal3d.geometry.parameters.width).toBeCloseTo(2.4, 5);
     expect(vertical3d.geometry.parameters.height).toBeCloseTo(1.5 - 0.12, 5);
     expect(previewState.frameMaterial.color.getHex()).toBe(0xa9743f);
-    expect(previewState.glassMaterial.color.getHex()).toBe(0x62807e);
+    expect(previewState.glassMaterial.color.getHex()).toBe(0x3b5859);
 
     const window2d = el.querySelector('.window')!;
     expect(window2d.getAttribute('data-frame')).toBe('Golden Oak');

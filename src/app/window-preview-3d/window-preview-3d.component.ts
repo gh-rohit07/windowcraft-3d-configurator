@@ -14,8 +14,16 @@ import {
 } from '@angular/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export type WebGLRendererFactory = (canvas: HTMLCanvasElement) => THREE.WebGLRenderer;
+
+export interface SceneEnvironmentHandle {
+  readonly texture: THREE.Texture;
+  dispose(): void;
+}
+
+export type SceneEnvironmentFactory = (renderer: THREE.WebGLRenderer) => SceneEnvironmentHandle;
 
 export const WEBGL_RENDERER_FACTORY = new InjectionToken<WebGLRendererFactory>(
   'WEBGL_RENDERER_FACTORY',
@@ -25,13 +33,36 @@ export const WEBGL_RENDERER_FACTORY = new InjectionToken<WebGLRendererFactory>(
   },
 );
 
+export const SCENE_ENVIRONMENT_FACTORY = new InjectionToken<SceneEnvironmentFactory>(
+  'SCENE_ENVIRONMENT_FACTORY',
+  {
+    providedIn: 'root',
+    factory: () => (renderer) => {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnvironment = new RoomEnvironment();
+      try {
+        const renderTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+        return {
+          texture: renderTarget.texture,
+          dispose: () => renderTarget.dispose(),
+        };
+      } finally {
+        roomEnvironment.dispose();
+        pmremGenerator.dispose();
+      }
+    },
+  },
+);
+
 interface FrameMaterialPreset {
   readonly color: number;
   readonly mullionColor: number;
   readonly metalness: number;
   readonly roughness: number;
+  readonly envMapIntensity: number;
   readonly mullionMetalness: number;
   readonly mullionRoughness: number;
+  readonly mullionEnvMapIntensity: number;
 }
 
 interface GlassMaterialPreset {
@@ -40,6 +71,8 @@ interface GlassMaterialPreset {
   readonly roughness: number;
   readonly clearcoat: number;
   readonly clearcoatRoughness: number;
+  readonly reflectivity: number;
+  readonly envMapIntensity: number;
 }
 
 /** Default and safe physical dimension bounds in millimetres. */
@@ -63,7 +96,8 @@ const GLASS_THICKNESS = 0.01;
 const GLASS_GAP = 0.005;
 const GLASS_RECESS = 0.016;
 
-const BACKGROUND_COLOR = 0xe9ecef;
+const BACKGROUND_COLOR = 0xeef1f6;
+const ENVIRONMENT_INTENSITY = 0.75;
 
 const CAMERA_FOV = 40;
 const CAMERA_NEAR = 0.05;
@@ -91,22 +125,26 @@ const FRAME_PRESETS: ReadonlyMap<string, FrameMaterialPreset> = new Map([
     'Anthracite',
     {
       color: 0x3b4148,
-      mullionColor: 0x4a5158,
-      metalness: 0.35,
-      roughness: 0.5,
-      mullionMetalness: 0.45,
-      mullionRoughness: 0.45,
+      mullionColor: 0x474e56,
+      metalness: 0.25,
+      roughness: 0.48,
+      envMapIntensity: 0.85,
+      mullionMetalness: 0.35,
+      mullionRoughness: 0.42,
+      mullionEnvMapIntensity: 0.9,
     },
   ],
   [
     'White',
     {
       color: 0xeef1f5,
-      mullionColor: 0xe3e7ed,
-      metalness: 0.1,
-      roughness: 0.4,
-      mullionMetalness: 0.15,
-      mullionRoughness: 0.38,
+      mullionColor: 0xe2e6ec,
+      metalness: 0.04,
+      roughness: 0.36,
+      envMapIntensity: 0.65,
+      mullionMetalness: 0.06,
+      mullionRoughness: 0.34,
+      mullionEnvMapIntensity: 0.7,
     },
   ],
   [
@@ -114,10 +152,12 @@ const FRAME_PRESETS: ReadonlyMap<string, FrameMaterialPreset> = new Map([
     {
       color: 0x16181d,
       mullionColor: 0x22262e,
-      metalness: 0.3,
-      roughness: 0.45,
-      mullionMetalness: 0.4,
-      mullionRoughness: 0.42,
+      metalness: 0.22,
+      roughness: 0.42,
+      envMapIntensity: 0.9,
+      mullionMetalness: 0.3,
+      mullionRoughness: 0.38,
+      mullionEnvMapIntensity: 0.95,
     },
   ],
   [
@@ -125,10 +165,12 @@ const FRAME_PRESETS: ReadonlyMap<string, FrameMaterialPreset> = new Map([
     {
       color: 0x98a1a8,
       mullionColor: 0xa6afb6,
-      metalness: 0.6,
-      roughness: 0.35,
-      mullionMetalness: 0.65,
-      mullionRoughness: 0.32,
+      metalness: 0.78,
+      roughness: 0.28,
+      envMapIntensity: 1.1,
+      mullionMetalness: 0.82,
+      mullionRoughness: 0.26,
+      mullionEnvMapIntensity: 1.15,
     },
   ],
   [
@@ -136,10 +178,12 @@ const FRAME_PRESETS: ReadonlyMap<string, FrameMaterialPreset> = new Map([
     {
       color: 0xa9743f,
       mullionColor: 0x996736,
-      metalness: 0.05,
-      roughness: 0.65,
-      mullionMetalness: 0.08,
-      mullionRoughness: 0.6,
+      metalness: 0.02,
+      roughness: 0.62,
+      envMapIntensity: 0.55,
+      mullionMetalness: 0.03,
+      mullionRoughness: 0.58,
+      mullionEnvMapIntensity: 0.55,
     },
   ],
 ]);
@@ -148,41 +192,49 @@ const GLASS_PRESETS: ReadonlyMap<string, GlassMaterialPreset> = new Map([
   [
     'Double Glazing',
     {
-      color: 0xa8c4da,
-      opacity: 0.32,
-      roughness: 0.08,
+      color: 0xc2dce8,
+      opacity: 0.24,
+      roughness: 0.04,
       clearcoat: 1,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.03,
+      reflectivity: 0.85,
+      envMapIntensity: 1.4,
     },
   ],
   [
     'Triple Glazing',
     {
-      color: 0x8fb8d0,
-      opacity: 0.42,
-      roughness: 0.07,
+      color: 0x8cb8cc,
+      opacity: 0.36,
+      roughness: 0.04,
       clearcoat: 1,
-      clearcoatRoughness: 0.04,
+      clearcoatRoughness: 0.02,
+      reflectivity: 0.95,
+      envMapIntensity: 1.65,
     },
   ],
   [
     'Laminated Safety Glass',
     {
-      color: 0xd6e6f0,
-      opacity: 0.48,
-      roughness: 0.18,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      color: 0xe3edf2,
+      opacity: 0.46,
+      roughness: 0.22,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.14,
+      reflectivity: 0.65,
+      envMapIntensity: 1,
     },
   ],
   [
     'Tinted Solar Glass',
     {
-      color: 0x62807e,
+      color: 0x3b5859,
       opacity: 0.62,
-      roughness: 0.06,
+      roughness: 0.05,
       clearcoat: 1,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.03,
+      reflectivity: 0.95,
+      envMapIntensity: 1.7,
     },
   ],
 ]);
@@ -204,6 +256,7 @@ export class WindowPreview3dComponent {
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private readonly destroyRef = inject(DestroyRef);
   private readonly rendererFactory = inject(WEBGL_RENDERER_FACTORY);
+  private readonly environmentFactory = inject(SCENE_ENVIRONMENT_FACTORY);
 
   protected readonly unavailable = signal(false);
 
@@ -213,6 +266,7 @@ export class WindowPreview3dComponent {
   private camera: THREE.PerspectiveCamera | null = null;
   private controls: OrbitControls | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
+  private environmentHandle: SceneEnvironmentHandle | null = null;
   private windowGroup: THREE.Group | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
@@ -274,6 +328,14 @@ export class WindowPreview3dComponent {
 
   private readonly handleContextRestored = (): void => {
     this.unavailable.set(false);
+    try {
+      this.initEnvironment();
+    } catch {
+      this.unavailable.set(true);
+      this.dispose();
+      return;
+    }
+
     if (this.controls) {
       this.controls.enabled = true;
     }
@@ -330,9 +392,12 @@ export class WindowPreview3dComponent {
     try {
       this.renderer = this.rendererFactory(canvas);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1;
 
       this.scene = new THREE.Scene();
       this.scene.background = new THREE.Color(BACKGROUND_COLOR);
+      this.initEnvironment();
 
       this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, CAMERA_NEAR, CAMERA_FAR);
       this.initControls(canvas);
@@ -361,6 +426,21 @@ export class WindowPreview3dComponent {
     }
   }
 
+  private initEnvironment(): void {
+    if (!this.renderer || !this.scene) {
+      return;
+    }
+
+    this.scene.environment = null;
+    this.environmentHandle?.dispose();
+    this.environmentHandle = null;
+
+    const handle = this.environmentFactory(this.renderer);
+    this.environmentHandle = handle;
+    this.scene.environment = handle.texture;
+    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
+  }
+
   private initControls(canvas: HTMLCanvasElement): void {
     if (!this.camera || this.controls) {
       return;
@@ -384,10 +464,14 @@ export class WindowPreview3dComponent {
       return;
     }
 
-    const ambient = new THREE.AmbientLight(0xffffff, 1.6);
-    const directional = new THREE.DirectionalLight(0xffffff, 2.6);
-    directional.position.set(2.5, 3, 4);
-    this.scene.add(ambient, directional);
+    const hemisphere = new THREE.HemisphereLight(0xf8fafc, 0xcbd5e1, 0.45);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    keyLight.position.set(2.5, 3.2, 4);
+
+    const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.65);
+    fillLight.position.set(-3, 1.5, -2.5);
+
+    this.scene.add(hemisphere, keyLight, fillLight);
   }
 
   private initMaterials(): void {
@@ -398,6 +482,7 @@ export class WindowPreview3dComponent {
         metalness: 0,
         transparent: true,
         ior: 1.5,
+        specularIntensity: 1,
         depthWrite: false,
       }),
     );
@@ -415,10 +500,12 @@ export class WindowPreview3dComponent {
     this.frameMaterial.color.setHex(preset.color);
     this.frameMaterial.metalness = preset.metalness;
     this.frameMaterial.roughness = preset.roughness;
+    this.frameMaterial.envMapIntensity = preset.envMapIntensity;
 
     this.mullionMaterial.color.setHex(preset.mullionColor);
     this.mullionMaterial.metalness = preset.mullionMetalness;
     this.mullionMaterial.roughness = preset.mullionRoughness;
+    this.mullionMaterial.envMapIntensity = preset.mullionEnvMapIntensity;
   }
 
   private applyGlassType(glassType: string): void {
@@ -432,6 +519,8 @@ export class WindowPreview3dComponent {
     this.glassMaterial.roughness = preset.roughness;
     this.glassMaterial.clearcoat = preset.clearcoat;
     this.glassMaterial.clearcoatRoughness = preset.clearcoatRoughness;
+    this.glassMaterial.reflectivity = preset.reflectivity;
+    this.glassMaterial.envMapIntensity = preset.envMapIntensity;
   }
 
   /** Outer frame, central mullion and two glass panes, all centred on the origin. */
@@ -585,7 +674,8 @@ export class WindowPreview3dComponent {
   private fitDistance(aspect: number, viewDirection: THREE.Vector3): number {
     const safeAspect = aspect > 0 ? aspect : 1;
     const forward = viewDirection.clone().normalize();
-    const worldUp = Math.abs(forward.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const worldUp =
+      Math.abs(forward.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
     const right = new THREE.Vector3().crossVectors(worldUp, forward).normalize();
     const up = new THREE.Vector3().crossVectors(forward, right).normalize();
 
@@ -669,8 +759,14 @@ export class WindowPreview3dComponent {
     this.windowGroup?.removeFromParent();
     this.windowGroup = null;
 
-    this.scene?.clear();
-    this.scene = null;
+    if (this.scene) {
+      this.scene.environment = null;
+      this.scene.clear();
+      this.scene = null;
+    }
+
+    this.environmentHandle?.dispose();
+    this.environmentHandle = null;
 
     for (const material of this.materialDisposables) {
       material.dispose();
