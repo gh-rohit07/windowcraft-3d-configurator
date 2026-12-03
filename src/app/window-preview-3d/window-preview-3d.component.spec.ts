@@ -37,6 +37,8 @@ interface PreviewInternalState {
   geometryDisposables: Set<THREE.BufferGeometry>;
   materialDisposables: Set<THREE.Material>;
   animationFrameId: number | null;
+  handleAnimationFrame: FrameRequestCallback;
+  requestRender: () => void;
   unavailable: () => boolean;
 }
 
@@ -166,6 +168,44 @@ describe('WindowPreview3dComponent', () => {
 
   function getSceneState(fixture: ComponentFixture<WindowPreview3dComponent>): PreviewInternalState {
     return fixture.componentInstance as unknown as PreviewInternalState;
+  }
+
+  function mockAnimationFrames() {
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextId++;
+      callbacks.set(id, cb);
+      return id;
+    });
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      callbacks.delete(id);
+    });
+
+    const flushNext = (): boolean => {
+      const first = callbacks.entries().next();
+      if (first.done) {
+        return false;
+      }
+      const [id, cb] = first.value;
+      callbacks.delete(id);
+      cb(performance.now());
+      return true;
+    };
+
+    const flushAll = (maxFrames = 200): number => {
+      let count = 0;
+      while (callbacks.size > 0 && count < maxFrames) {
+        flushNext();
+        count += 1;
+      }
+      return count;
+    };
+
+    const callsFor = (callback: FrameRequestCallback): FrameRequestCallback[] =>
+      rafSpy.mock.calls.map(([cb]) => cb).filter((cb) => cb === callback);
+
+    return { rafSpy, cancelRafSpy, callbacks, flushNext, flushAll, callsFor };
   }
 
   function collectMeshes(group: THREE.Group): THREE.Mesh[] {
@@ -456,6 +496,141 @@ describe('WindowPreview3dComponent', () => {
     expect(lockFasteners).toHaveLength(2);
   });
 
+  it.each([
+    { width: 300, height: 300 },
+    { width: 1200, height: 1000 },
+    { width: 4000, height: 3000 },
+    { width: 4000, height: 300 },
+    { width: 300, height: 3000 },
+  ])(
+    'positions frame inner lips visibly without corner or frame overlap and preserves track, sash and meeting-stile geometry at $width x $height mm',
+    async ({ width, height }) => {
+      const fixture = await setupComponent({ width, height });
+      const state = getSceneState(fixture);
+      const group = state.windowGroup!;
+      group.updateWorldMatrix(true, true);
+
+      const widthM = width / 1000;
+      const heightM = height / 1000;
+      const innerWidth = widthM - 0.06 * 2;
+      const innerHeight = heightM - 0.06 * 2;
+      const innerHalfW = innerWidth / 2;
+      const innerHalfH = innerHeight / 2;
+      const expectedSashHeight = innerHeight - 0.005 * 2;
+      const eps = 1e-5;
+
+      const worldBox = (obj: THREE.Object3D): THREE.Box3 => new THREE.Box3().setFromObject(obj);
+      const intersectsVolume = (a: THREE.Box3, b: THREE.Box3): boolean =>
+        Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x) > eps &&
+        Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y) > eps &&
+        Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z) > eps;
+
+      const frameHorizontals = group.children
+        .filter((c) => c.name === 'frame-horizontal')
+        .map(worldBox);
+      const frameVerticals = group.children
+        .filter((c) => c.name === 'frame-vertical')
+        .map(worldBox);
+      const innerLips = group.children.filter((c) => c.name === 'frame-inner-lip');
+      expect(innerLips).toHaveLength(8);
+
+      const lipBoxes = innerLips.map(worldBox);
+      const horizontalLips = lipBoxes.filter((b) => b.max.y - b.min.y < 0.01);
+      const verticalLips = lipBoxes.filter((b) => b.max.x - b.min.x < 0.01);
+      expect(horizontalLips).toHaveLength(4);
+      expect(verticalLips).toHaveLength(4);
+
+      for (const lipBox of lipBoxes) {
+        // Every inner lip lies inside the frame opening rather than buried inside outer frame members.
+        expect(lipBox.min.x).toBeGreaterThanOrEqual(-innerHalfW - eps);
+        expect(lipBox.max.x).toBeLessThanOrEqual(innerHalfW + eps);
+        expect(lipBox.min.y).toBeGreaterThanOrEqual(-innerHalfH - eps);
+        expect(lipBox.max.y).toBeLessThanOrEqual(innerHalfH + eps);
+        for (const frameBox of [...frameHorizontals, ...frameVerticals]) {
+          expect(intersectsVolume(lipBox, frameBox)).toBe(false);
+        }
+      }
+
+      for (const hLip of horizontalLips) {
+        expect(hLip.max.x - hLip.min.x).toBeCloseTo(innerWidth - 0.005 * 2, 5);
+        expect(
+          Math.abs(hLip.max.y - innerHalfH) < eps || Math.abs(hLip.min.y + innerHalfH) < eps,
+        ).toBe(true);
+      }
+
+      // No two inner lips overlap at the corners or share coplanar corner faces.
+      for (let i = 0; i < lipBoxes.length; i += 1) {
+        for (let j = i + 1; j < lipBoxes.length; j += 1) {
+          expect(intersectsVolume(lipBoxes[i], lipBoxes[j])).toBe(false);
+        }
+      }
+
+      // Sill drainage slots remain clear of the front bottom inner lip.
+      const drainBoxes = group
+        .getObjectByName('track-bottom')!
+        .children.filter((c) => c.name === 'track-drain-slot')
+        .map(worldBox);
+      const frontBottomLip = horizontalLips.find((b) => b.min.z > 0 && b.min.y < 0)!;
+      for (const drainBox of drainBoxes) {
+        expect(drainBox.max.z).toBeLessThan(frontBottomLip.min.z - 1e-4);
+      }
+
+      // Track runners sit flush on track bases along the front/back sash track lines.
+      for (const trackName of ['track-bottom', 'track-top'] as const) {
+        const track = group.getObjectByName(trackName) as THREE.Group;
+        const baseBox = worldBox(track.getObjectByName(`${trackName}-base`)!);
+        const runnerBoxes = track.children
+          .filter((c) => c.name === `${trackName}-runner`)
+          .map(worldBox);
+        expect(runnerBoxes).toHaveLength(2);
+        expect(runnerBoxes.map((b) => (b.min.z + b.max.z) / 2).sort()).toEqual([
+          expect.closeTo(-0.0145, 5),
+          expect.closeTo(0.0145, 5),
+        ]);
+        for (const runnerBox of runnerBoxes) {
+          if (trackName === 'track-bottom') {
+            expect(runnerBox.min.y).toBeCloseTo(baseBox.max.y, 5);
+            expect(runnerBox.max.y).toBeCloseTo(baseBox.max.y + 0.0015, 5);
+          } else {
+            expect(runnerBox.max.y).toBeCloseTo(baseBox.min.y, 5);
+            expect(runnerBox.min.y).toBeCloseTo(baseBox.min.y - 0.0015, 5);
+          }
+        }
+      }
+
+      // Sash rails stay seated inside the track channels with preserved 24 mm overlap.
+      const sashBack = group.getObjectByName('sash-back') as THREE.Group;
+      const sashFront = group.getObjectByName('sash-front') as THREE.Group;
+      const backBox = worldBox(sashBack);
+      const frontBox = worldBox(sashFront);
+      expect(sashBack.position.z).toBeCloseTo(-0.0145, 5);
+      expect(sashFront.position.z).toBeCloseTo(0.0145, 5);
+      expect(backBox.max.x - frontBox.min.x).toBeCloseTo(0.024, 5);
+      for (const rail of [
+        ...sashBack.children.filter((c) => c.name === 'sash-rail'),
+        ...sashFront.children.filter((c) => c.name === 'sash-rail'),
+      ]) {
+        const railBox = worldBox(rail);
+        expect(railBox.min.y).toBeGreaterThanOrEqual(-expectedSashHeight / 2 - eps);
+        expect(railBox.max.y).toBeLessThanOrEqual(expectedSashHeight / 2 + eps);
+      }
+
+      // Meeting stile and caps stay centered on the interlock channel.
+      const meetingStileBox = worldBox(group.getObjectByName('meeting-stile')!);
+      expect((meetingStileBox.min.x + meetingStileBox.max.x) / 2).toBeCloseTo(0, 5);
+      expect((meetingStileBox.min.z + meetingStileBox.max.z) / 2).toBeCloseTo(0, 5);
+      expect(meetingStileBox.max.y - meetingStileBox.min.y).toBeCloseTo(expectedSashHeight, 5);
+
+      const capBoxes = group.children
+        .filter((c) => c.name === 'meeting-stile-cap')
+        .map(worldBox)
+        .sort((a, b) => a.min.y - b.min.y);
+      expect(capBoxes).toHaveLength(2);
+      expect(capBoxes[0].min.y).toBeCloseTo(-expectedSashHeight / 2, 5);
+      expect(capBoxes[1].max.y).toBeCloseTo(expectedSashHeight / 2, 5);
+    },
+  );
+
   it('keeps pull handles and lock hardware proportional across minimum and large window heights', async () => {
     const fixture = await setupComponent({ width: 300, height: 300 });
     const state = getSceneState(fixture);
@@ -556,11 +731,7 @@ describe('WindowPreview3dComponent', () => {
   });
 
   it('updates controls in animation loop without creating duplicate loops and stops once damping settles', async () => {
-    const rafCallbacks: FrameRequestCallback[] = [];
-    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      rafCallbacks.push(cb);
-      return rafCallbacks.length;
-    });
+    const raf = mockAnimationFrames();
 
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
@@ -568,36 +739,36 @@ describe('WindowPreview3dComponent', () => {
     const updateSpy = vi.spyOn(controls, 'update');
 
     fake.renderSpy.mockClear();
-    rafSpy.mockClear();
-    rafCallbacks.length = 0;
+    raf.rafSpy.mockClear();
+    raf.callbacks.clear();
 
     // Simulate pointer drag / orbit interaction while damping is enabled (`rotateLeft` calls `update()`).
     controls.rotateLeft(0.35);
 
-    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
-    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+    expect(raf.rafSpy).toHaveBeenCalledTimes(1);
     expect(state.animationFrameId).not.toBeNull();
 
     // Additional change events while a frame is already queued do not schedule duplicate loops.
     controls.rotateUp(0.1);
-    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+    expect(raf.rafSpy).toHaveBeenCalledTimes(1);
 
-    // Step animation frames until damping finishes (update() returns false).
+    // First animation frame renders once; subsequent frames continue damping until settled.
+    expect(raf.flushNext()).toBe(true);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
     updateSpy.mockClear();
-    let safety = 0;
-    while (rafCallbacks.length > 0 && safety < 200) {
-      const nextFrame = rafCallbacks.shift()!;
-      nextFrame(performance.now());
-      safety += 1;
-    }
+    const remainingFrames = raf.flushAll();
 
     expect(updateSpy).toHaveBeenCalled();
-    expect(safety).toBeGreaterThan(1);
-    expect(safety).toBeLessThan(200);
+    expect(remainingFrames).toBeGreaterThan(1);
+    expect(remainingFrames).toBeLessThan(200);
     expect(state.animationFrameId).toBeNull();
   });
 
-  it('updates camera projection and controls on container resize', async () => {
+  it('updates camera projection and controls on container resize without rendering synchronously', async () => {
+    const raf = mockAnimationFrames();
     const fixture = await setupComponent(undefined, { width: 600, height: 320 });
     const state = getSceneState(fixture);
     const container = (fixture.nativeElement as HTMLElement).querySelector(
@@ -608,6 +779,7 @@ describe('WindowPreview3dComponent', () => {
     const controlsUpdateSpy = vi.spyOn(state.controls!, 'update');
     fake.renderSpy.mockClear();
     fake.setSizeSpy.mockClear();
+    raf.rafSpy.mockClear();
 
     Object.defineProperty(container, 'clientWidth', { configurable: true, value: 400 });
     Object.defineProperty(container, 'clientHeight', { configurable: true, value: 400 });
@@ -617,10 +789,135 @@ describe('WindowPreview3dComponent', () => {
     expect(state.camera!.aspect).toBeCloseTo(1, 5);
     expect(projectionSpy).toHaveBeenCalledTimes(1);
     expect(controlsUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+    expect(raf.rafSpy).toHaveBeenCalledTimes(1);
+
+    // A second resize before the frame runs coalesces into the same scheduled render.
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 500 });
+    MockResizeObserver.instances[0].trigger();
+    expect(raf.rafSpy).toHaveBeenCalledTimes(1);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+
+    raf.flushNext();
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('coalesces multiple requestRender() calls before a frame into one render and renders separate frames independently', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+
+    state.requestRender();
+    state.requestRender();
+    state.requestRender();
+
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+    expect(raf.rafSpy).toHaveBeenCalledTimes(1);
+    expect(state.animationFrameId).not.toBeNull();
+
+    expect(raf.flushNext()).toBe(true);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    expect(state.animationFrameId).toBeNull();
+
+    // A later frame schedules and renders independently.
+    state.requestRender();
+    expect(raf.rafSpy).toHaveBeenCalledTimes(2);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    expect(raf.flushNext()).toBe(true);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(2);
+    expect(state.animationFrameId).toBeNull();
+  });
+
+  it('cancels a pending requestRender() on destroy and ignores any late callback execution', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+    raf.cancelRafSpy.mockClear();
+
+    state.requestRender();
+    const pendingId = state.animationFrameId;
+    const pendingCallback = raf.callbacks.get(pendingId!)!;
+
+    expect(pendingId).not.toBeNull();
+    expect(pendingCallback).toBeTypeOf('function');
+
+    fixture.destroy();
+
+    expect(raf.cancelRafSpy).toHaveBeenCalledWith(pendingId);
+    expect(state.animationFrameId).toBeNull();
+
+    pendingCallback(performance.now());
+    state.requestRender();
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+  });
+
+  it('coalesces multiple signal updates within one cycle and avoids rendering unchanged effective values', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+
+    fixture.componentRef.setInput('width', 2000);
+    fixture.componentRef.setInput('height', 1400);
+    fixture.componentRef.setInput('frameColor', 'White');
+    fixture.componentRef.setInput('glassType', 'Triple Glazing');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+    expect(state.frameMaterial!.color.getHex()).toBe(0xeef1f5);
+    expect(state.glassMaterial!.color.getHex()).toBe(0x8cb8cc);
+
+    raf.flushAll();
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    // Clamped-identical dimensions and fallback-identical presets do not schedule redundant renders.
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+
+    fixture.componentRef.setInput('width', 150);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+    fixture.componentRef.setInput('width', 100);
+    fixture.componentRef.setInput('frameColor', 'Unknown Frame');
+    fixture.componentRef.setInput('glassType', 'Unknown Glass');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    // Width 100 clamps to 300 mm (unchanged from 150 -> 300 mm), while Unknown presets fall back to defaults (changed from White/Triple).
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+    raf.flushAll();
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    // Repeating an unknown fallback preset that resolves to the already-applied preset triggers no render.
+    fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
+    fixture.componentRef.setInput('frameColor', 'Another Unknown Frame');
+    fixture.componentRef.setInput('glassType', 'Another Unknown Glass');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(0);
+    raf.flushAll();
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+  });
+
   it('rebuilds sliding assembly geometry, disposes each previous BufferGeometry once, keeps materials and controls functional on dimension changes', async () => {
+    const raf = mockAnimationFrames();
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
 
@@ -633,6 +930,7 @@ describe('WindowPreview3dComponent', () => {
     expect(oldGeometries).toHaveLength(EXPECTED_SHARED_GEOMETRY_COUNT);
 
     fake.renderSpy.mockClear();
+    raf.rafSpy.mockClear();
     fixture.componentRef.setInput('width', 2400);
     fixture.componentRef.setInput('height', 1600);
     fixture.detectChanges();
@@ -681,6 +979,10 @@ describe('WindowPreview3dComponent', () => {
     expect(state.camera!.position.length()).toBeGreaterThan(initialDistance);
     expect(state.controls).toBe(initialControlsRef);
     expect(state.controls!.enabled).toBe(true);
+    expect(fake.renderSpy).not.toHaveBeenCalled();
+    expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+
+    raf.flushAll();
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
 
     // Controls continue orbiting cleanly after geometry rebuild.
@@ -815,12 +1117,14 @@ describe('WindowPreview3dComponent', () => {
       mullionClearcoatRoughness,
       mullionEnvMapIntensity,
     }) => {
+      const raf = mockAnimationFrames();
       const fixture = await setupComponent();
       const state = getSceneState(fixture);
 
       fixture.componentRef.setInput('frameColor', name === 'Anthracite' ? 'White' : 'Anthracite');
       fixture.detectChanges();
       await fixture.whenStable();
+      raf.flushAll();
 
       const frameMatRef = state.frameMaterial;
       const mullionMatRef = state.mullionMaterial;
@@ -828,6 +1132,7 @@ describe('WindowPreview3dComponent', () => {
       const geometryDisposeSpies = existingGeometries.map((g) => vi.spyOn(g, 'dispose'));
 
       fake.renderSpy.mockClear();
+      raf.rafSpy.mockClear();
       fixture.componentRef.setInput('frameColor', name);
       fixture.detectChanges();
       await fixture.whenStable();
@@ -852,6 +1157,9 @@ describe('WindowPreview3dComponent', () => {
       for (const spy of geometryDisposeSpies) {
         expect(spy).not.toHaveBeenCalled();
       }
+      expect(fake.renderSpy).not.toHaveBeenCalled();
+      expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+      raf.flushAll();
       expect(fake.renderSpy).toHaveBeenCalledTimes(1);
     },
   );
@@ -909,6 +1217,7 @@ describe('WindowPreview3dComponent', () => {
       reflectivity,
       envMapIntensity,
     }) => {
+      const raf = mockAnimationFrames();
       const fixture = await setupComponent();
       const state = getSceneState(fixture);
 
@@ -918,12 +1227,14 @@ describe('WindowPreview3dComponent', () => {
       );
       fixture.detectChanges();
       await fixture.whenStable();
+      raf.flushAll();
 
       const glassMatRef = state.glassMaterial;
       const existingGeometries = [...state.geometryDisposables];
       const geometryDisposeSpies = existingGeometries.map((g) => vi.spyOn(g, 'dispose'));
 
       fake.renderSpy.mockClear();
+      raf.rafSpy.mockClear();
       fixture.componentRef.setInput('glassType', name);
       fixture.detectChanges();
       await fixture.whenStable();
@@ -941,6 +1252,9 @@ describe('WindowPreview3dComponent', () => {
       for (const spy of geometryDisposeSpies) {
         expect(spy).not.toHaveBeenCalled();
       }
+      expect(fake.renderSpy).not.toHaveBeenCalled();
+      expect(raf.callsFor(state.handleAnimationFrame)).toHaveLength(1);
+      raf.flushAll();
       expect(fake.renderSpy).toHaveBeenCalledTimes(1);
     },
   );

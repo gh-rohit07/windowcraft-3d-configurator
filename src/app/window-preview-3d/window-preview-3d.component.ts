@@ -407,11 +407,15 @@ export class WindowPreview3dComponent {
   private initialized = false;
   private isUpdatingControls = false;
   private isFramingCamera = false;
+  private renderPending = false;
+  private controlsDamping = false;
   private animationFrameId: number | null = null;
   private lastViewportWidth = 0;
   private lastViewportHeight = 0;
   private currentWidthM = DEFAULT_WIDTH_MM / 1000;
   private currentHeightM = DEFAULT_HEIGHT_MM / 1000;
+  private appliedFramePreset: FrameMaterialPreset | null = null;
+  private appliedGlassPreset: GlassMaterialPreset | null = null;
 
   /** Separate geometry vs persistent material tracking so dimension rebuilds never leak or dispose live materials. */
   private readonly geometryDisposables = new Set<THREE.BufferGeometry>();
@@ -422,27 +426,38 @@ export class WindowPreview3dComponent {
       return;
     }
 
-    this.render();
-    this.scheduleAnimationFrame();
+    this.controlsDamping = true;
+    this.requestRender();
   };
 
   private readonly handleAnimationFrame = (): void => {
     this.animationFrameId = null;
 
-    if (!this.controls || untracked(this.unavailable)) {
+    if (!this.renderer || !this.scene || !this.camera || untracked(this.unavailable)) {
+      this.renderPending = false;
+      this.controlsDamping = false;
       return;
     }
 
-    this.isUpdatingControls = true;
+    const shouldRender = this.renderPending;
+    this.renderPending = false;
+
     let moved = false;
-    try {
-      moved = this.controls.update();
-    } finally {
-      this.isUpdatingControls = false;
+    if (this.controls && this.controls.enabled && this.controlsDamping) {
+      this.isUpdatingControls = true;
+      try {
+        moved = this.controls.update();
+      } finally {
+        this.isUpdatingControls = false;
+      }
+      this.controlsDamping = moved;
     }
 
-    if (moved) {
+    if (shouldRender || moved) {
       this.render();
+    }
+
+    if (moved || this.renderPending) {
       this.scheduleAnimationFrame();
     }
   };
@@ -479,16 +494,24 @@ export class WindowPreview3dComponent {
     afterNextRender(() => this.initThree());
 
     effect(() => {
-      this.width();
-      this.height();
+      const rawWidth = this.width();
+      const rawHeight = this.height();
 
       if (!this.initialized) {
         return;
       }
 
+      const nextWidthM =
+        this.clampMm(rawWidth, MIN_WIDTH_MM, MAX_WIDTH_MM, DEFAULT_WIDTH_MM) / 1000;
+      const nextHeightM =
+        this.clampMm(rawHeight, MIN_HEIGHT_MM, MAX_HEIGHT_MM, DEFAULT_HEIGHT_MM) / 1000;
+      if (nextWidthM === this.currentWidthM && nextHeightM === this.currentHeightM) {
+        return;
+      }
+
       this.rebuildWindowGeometry();
       this.updateCameraFraming(false);
-      this.render();
+      this.requestRender();
     });
 
     effect(() => {
@@ -498,8 +521,9 @@ export class WindowPreview3dComponent {
         return;
       }
 
-      this.applyFrameColor(color);
-      this.render();
+      if (this.applyFrameColor(color)) {
+        this.requestRender();
+      }
     });
 
     effect(() => {
@@ -509,8 +533,9 @@ export class WindowPreview3dComponent {
         return;
       }
 
-      this.applyGlassType(glass);
-      this.render();
+      if (this.applyGlassType(glass)) {
+        this.requestRender();
+      }
     });
   }
 
@@ -653,12 +678,17 @@ export class WindowPreview3dComponent {
     this.applyGlassType(this.glassType());
   }
 
-  private applyFrameColor(frameColor: string): void {
+  private applyFrameColor(frameColor: string): boolean {
     if (!this.frameMaterial || !this.mullionMaterial) {
-      return;
+      return false;
     }
 
     const preset = FRAME_PRESETS.get(frameColor) ?? FRAME_PRESETS.get(DEFAULT_FRAME_COLOR)!;
+    if (this.appliedFramePreset === preset) {
+      return false;
+    }
+
+    this.appliedFramePreset = preset;
     this.frameMaterial.color.setHex(preset.color);
     this.frameMaterial.metalness = preset.metalness;
     this.frameMaterial.roughness = preset.roughness;
@@ -672,14 +702,20 @@ export class WindowPreview3dComponent {
     this.mullionMaterial.clearcoat = preset.mullionClearcoat;
     this.mullionMaterial.clearcoatRoughness = preset.mullionClearcoatRoughness;
     this.mullionMaterial.envMapIntensity = preset.mullionEnvMapIntensity;
+    return true;
   }
 
-  private applyGlassType(glassType: string): void {
+  private applyGlassType(glassType: string): boolean {
     if (!this.glassMaterial) {
-      return;
+      return false;
     }
 
     const preset = GLASS_PRESETS.get(glassType) ?? GLASS_PRESETS.get(DEFAULT_GLASS_TYPE)!;
+    if (this.appliedGlassPreset === preset) {
+      return false;
+    }
+
+    this.appliedGlassPreset = preset;
     this.glassMaterial.color.setHex(preset.color);
     this.glassMaterial.opacity = preset.opacity;
     this.glassMaterial.roughness = preset.roughness;
@@ -687,6 +723,7 @@ export class WindowPreview3dComponent {
     this.glassMaterial.clearcoatRoughness = preset.clearcoatRoughness;
     this.glassMaterial.reflectivity = preset.reflectivity;
     this.glassMaterial.envMapIntensity = preset.envMapIntensity;
+    return true;
   }
 
   /**
@@ -961,7 +998,11 @@ export class WindowPreview3dComponent {
       FRAME_CORNER_CHAMFER,
     );
     const innerLipHorizontalGeometry = this.trackGeometry(
-      new THREE.BoxGeometry(innerWidth, FRAME_INNER_LIP_SIZE, FRAME_INNER_LIP_DEPTH),
+      new THREE.BoxGeometry(
+        innerWidth - FRAME_INNER_LIP_SIZE * 2,
+        FRAME_INNER_LIP_SIZE,
+        FRAME_INNER_LIP_DEPTH,
+      ),
     );
     const innerLipVerticalGeometry = this.trackGeometry(
       new THREE.BoxGeometry(FRAME_INNER_LIP_SIZE, innerHeight, FRAME_INNER_LIP_DEPTH),
@@ -970,7 +1011,7 @@ export class WindowPreview3dComponent {
     const frameY = heightM / 2 - FRAME_PROFILE / 2;
     const frameX = widthM / 2 - FRAME_PROFILE / 2;
     const revealX = innerWidth / 2 - JAMB_REVEAL_WIDTH / 2;
-    const innerLipY = innerHeight / 2 + FRAME_INNER_LIP_SIZE / 2;
+    const innerLipY = innerHeight / 2 - FRAME_INNER_LIP_SIZE / 2;
     const innerLipX = innerWidth / 2 - FRAME_INNER_LIP_SIZE / 2;
 
     for (const y of [frameY, -frameY]) {
@@ -1344,7 +1385,11 @@ export class WindowPreview3dComponent {
 
     this.camera.aspect = width / height;
     this.updateCameraFraming(!this.initialized);
-    this.render();
+    if (forceRender) {
+      this.render();
+    } else {
+      this.requestRender();
+    }
     return true;
   }
 
@@ -1416,8 +1461,23 @@ export class WindowPreview3dComponent {
     return Math.max(forHeight, forWidth) + projD;
   }
 
+  private requestRender(): void {
+    if (!this.renderer || !this.scene || !this.camera || untracked(this.unavailable)) {
+      return;
+    }
+
+    this.renderPending = true;
+    this.scheduleAnimationFrame();
+  }
+
   private scheduleAnimationFrame(): void {
-    if (this.animationFrameId !== null || untracked(this.unavailable)) {
+    if (
+      this.animationFrameId !== null ||
+      !this.renderer ||
+      !this.scene ||
+      !this.camera ||
+      untracked(this.unavailable)
+    ) {
       return;
     }
 
@@ -1425,6 +1485,8 @@ export class WindowPreview3dComponent {
   }
 
   private stopAnimationLoop(): void {
+    this.renderPending = false;
+    this.controlsDamping = false;
     if (this.animationFrameId !== null) {
       window.cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
@@ -1500,6 +1562,8 @@ export class WindowPreview3dComponent {
     this.handleMaterial = null;
     this.hardwareAccentMaterial = null;
     this.sealMaterial = null;
+    this.appliedFramePreset = null;
+    this.appliedGlassPreset = null;
 
     try {
       this.renderer?.dispose();
