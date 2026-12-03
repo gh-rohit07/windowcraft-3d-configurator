@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   WEBGL_RENDERER_FACTORY,
@@ -11,17 +12,20 @@ interface FakeRendererHandle {
   renderSpy: ReturnType<typeof vi.fn>;
   disposeSpy: ReturnType<typeof vi.fn>;
   forceContextLossSpy: ReturnType<typeof vi.fn>;
+  setSizeSpy: ReturnType<typeof vi.fn>;
 }
 
 interface PreviewInternalState {
   scene: THREE.Scene | null;
   camera: THREE.PerspectiveCamera | null;
+  controls: OrbitControls | null;
   windowGroup: THREE.Group | null;
   frameMaterial: THREE.MeshStandardMaterial | null;
   mullionMaterial: THREE.MeshStandardMaterial | null;
   glassMaterial: THREE.MeshPhysicalMaterial | null;
   geometryDisposables: Set<THREE.BufferGeometry>;
   materialDisposables: Set<THREE.Material>;
+  animationFrameId: number | null;
   unavailable: () => boolean;
 }
 
@@ -29,17 +33,18 @@ function createFakeRenderer(): FakeRendererHandle {
   const renderSpy = vi.fn();
   const disposeSpy = vi.fn();
   const forceContextLossSpy = vi.fn();
+  const setSizeSpy = vi.fn();
 
   const renderer = {
     outputColorSpace: THREE.SRGBColorSpace,
     setPixelRatio: vi.fn(),
-    setSize: vi.fn(),
+    setSize: setSizeSpy,
     render: renderSpy,
     dispose: disposeSpy,
     forceContextLoss: forceContextLossSpy,
   } as unknown as THREE.WebGLRenderer;
 
-  return { renderer, renderSpy, disposeSpy, forceContextLossSpy };
+  return { renderer, renderSpy, disposeSpy, forceContextLossSpy, setSizeSpy };
 }
 
 class MockResizeObserver {
@@ -48,8 +53,12 @@ class MockResizeObserver {
   disconnect = vi.fn();
   unobserve = vi.fn();
 
-  constructor() {
+  constructor(readonly callback: ResizeObserverCallback) {
     MockResizeObserver.instances.push(this);
+  }
+
+  trigger(): void {
+    this.callback([], this as unknown as ResizeObserver);
   }
 }
 
@@ -166,11 +175,33 @@ describe('WindowPreview3dComponent', () => {
     expect(state.unavailable()).toBe(true);
     expect(fallback).not.toBeNull();
     expect(state.scene).toBeNull();
+    expect(state.controls).toBeNull();
     expect(state.windowGroup).toBeNull();
     expect(state.geometryDisposables.size).toBe(0);
     expect(state.materialDisposables.size).toBe(0);
     expect(fake.disposeSpy).toHaveBeenCalledTimes(1);
     expect(fake.forceContextLossSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('positions camera at an angled perspective and configures OrbitControls with damping and safe bounds', async () => {
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+
+    expect(state.camera!.position.x).toBeGreaterThan(0);
+    expect(state.camera!.position.y).toBeGreaterThan(0);
+    expect(state.camera!.position.z).toBeGreaterThan(0);
+
+    expect(state.controls).not.toBeNull();
+    expect(state.controls!.target.toArray()).toEqual([0, 0, 0]);
+    expect(state.controls!.enableRotate).toBe(true);
+    expect(state.controls!.enableZoom).toBe(true);
+    expect(state.controls!.enablePan).toBe(true);
+    expect(state.controls!.enableDamping).toBe(true);
+    expect(state.controls!.dampingFactor).toBeGreaterThan(0);
+    expect(state.controls!.minDistance).toBeGreaterThan(0);
+    expect(state.controls!.maxDistance).toBeGreaterThan(state.controls!.minDistance);
+    expect(state.controls!.minPolarAngle).toBeGreaterThan(0);
+    expect(state.controls!.maxPolarAngle).toBeLessThan(Math.PI);
   });
 
   it('applies non-default initial inputs on Three.js initialization without duplicate creation or rendering', async () => {
@@ -200,11 +231,77 @@ describe('WindowPreview3dComponent', () => {
     expect(MockResizeObserver.instances).toHaveLength(1);
   });
 
-  it('rebuilds geometry, disposes each previous BufferGeometry once, keeps materials alive, and updates camera framing on dimension changes', async () => {
+  it('updates controls in animation loop without creating duplicate loops and stops once damping settles', async () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+
+    const fixture = await setupComponent();
+    const state = getSceneState(fixture);
+    const controls = state.controls!;
+    const updateSpy = vi.spyOn(controls, 'update');
+
+    fake.renderSpy.mockClear();
+    rafSpy.mockClear();
+    rafCallbacks.length = 0;
+
+    // Simulate pointer drag / orbit interaction while damping is enabled (`rotateLeft` calls `update()`).
+    controls.rotateLeft(0.35);
+
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(state.animationFrameId).not.toBeNull();
+
+    // Additional change events while a frame is already queued do not schedule duplicate loops.
+    controls.rotateUp(0.1);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+
+    // Step animation frames until damping finishes (update() returns false).
+    updateSpy.mockClear();
+    let safety = 0;
+    while (rafCallbacks.length > 0 && safety < 200) {
+      const nextFrame = rafCallbacks.shift()!;
+      nextFrame(performance.now());
+      safety += 1;
+    }
+
+    expect(updateSpy).toHaveBeenCalled();
+    expect(safety).toBeGreaterThan(1);
+    expect(safety).toBeLessThan(200);
+    expect(state.animationFrameId).toBeNull();
+  });
+
+  it('updates camera projection and controls on container resize', async () => {
+    const fixture = await setupComponent(undefined, { width: 600, height: 320 });
+    const state = getSceneState(fixture);
+    const container = (fixture.nativeElement as HTMLElement).querySelector(
+      '.preview-container',
+    ) as HTMLDivElement;
+
+    const projectionSpy = vi.spyOn(state.camera!, 'updateProjectionMatrix');
+    const controlsUpdateSpy = vi.spyOn(state.controls!, 'update');
+    fake.renderSpy.mockClear();
+    fake.setSizeSpy.mockClear();
+
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 400 });
+    MockResizeObserver.instances[0].trigger();
+
+    expect(fake.setSizeSpy).toHaveBeenCalledWith(400, 400, false);
+    expect(state.camera!.aspect).toBeCloseTo(1, 5);
+    expect(projectionSpy).toHaveBeenCalledTimes(1);
+    expect(controlsUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rebuilds geometry, disposes each previous BufferGeometry once, keeps materials and controls functional on dimension changes', async () => {
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
 
-    const initialCameraZ = state.camera!.position.z;
+    const initialControlsRef = state.controls;
+    const initialDistance = state.camera!.position.length();
     const oldGeometries = [...state.geometryDisposables];
     const oldGeometrySpies = oldGeometries.map((g) => vi.spyOn(g, 'dispose'));
     const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
@@ -243,8 +340,16 @@ describe('WindowPreview3dComponent', () => {
     expect(horizontal.geometry.parameters.width).toBeCloseTo(2.4, 5);
     expect(vertical.geometry.parameters.height).toBeCloseTo(1.6 - 0.12, 5);
     expect(pane.geometry.parameters.width).toBeCloseTo((2.4 - 0.12 - 0.06) / 2 - 0.01, 5);
-    expect(state.camera!.position.z).toBeGreaterThan(initialCameraZ);
+    expect(state.camera!.position.length()).toBeGreaterThan(initialDistance);
+    expect(state.controls).toBe(initialControlsRef);
+    expect(state.controls!.enabled).toBe(true);
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    // Controls continue orbiting cleanly after geometry rebuild.
+    const beforeAngle = state.controls!.getAzimuthalAngle();
+    state.controls!.rotateLeft(0.25);
+    state.controls!.update();
+    expect(state.controls!.getAzimuthalAngle()).not.toBeCloseTo(beforeAngle, 5);
   });
 
   it.each([
@@ -439,13 +544,21 @@ describe('WindowPreview3dComponent', () => {
     },
   );
 
-  it('handles webglcontextlost and webglcontextrestored without duplicating listeners or resources', async () => {
+  it('handles webglcontextlost and webglcontextrestored without duplicating controls, listeners or resources', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
     const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
     const addListenerSpy = vi.spyOn(canvas, 'addEventListener');
+    const controlsRef = state.controls;
     const geometryCountBefore = state.geometryDisposables.size;
     const materialCountBefore = state.materialDisposables.size;
+
+    // Queue an animation frame before context loss to verify cancellation.
+    state.controls!.rotateLeft(0.2);
+    expect(state.animationFrameId).toBe(42);
 
     const lostEvent = new Event('webglcontextlost', { cancelable: true });
     canvas.dispatchEvent(lostEvent);
@@ -454,6 +567,9 @@ describe('WindowPreview3dComponent', () => {
 
     expect(lostEvent.defaultPrevented).toBe(true);
     expect(state.unavailable()).toBe(true);
+    expect(state.controls!.enabled).toBe(false);
+    expect(state.animationFrameId).toBeNull();
+    expect(cancelRafSpy).toHaveBeenCalledWith(42);
     expect((fixture.nativeElement as HTMLElement).querySelector('.preview-fallback')).not.toBeNull();
 
     fake.renderSpy.mockClear();
@@ -467,6 +583,8 @@ describe('WindowPreview3dComponent', () => {
     await fixture.whenStable();
 
     expect(state.unavailable()).toBe(false);
+    expect(state.controls).toBe(controlsRef);
+    expect(state.controls!.enabled).toBe(true);
     expect((fixture.nativeElement as HTMLElement).querySelector('.preview-fallback')).toBeNull();
     expect(fake.renderSpy).toHaveBeenCalledTimes(1);
     expect(addListenerSpy).not.toHaveBeenCalled();
@@ -475,17 +593,27 @@ describe('WindowPreview3dComponent', () => {
     expect(MockResizeObserver.instances).toHaveLength(1);
   });
 
-  it('disposes all tracked geometries, materials, observers, listeners and renderer on destroy', async () => {
+  it('disposes OrbitControls, animation loop, geometries, materials, observers, listeners and renderer on destroy', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(99);
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
     const fixture = await setupComponent();
     const state = getSceneState(fixture);
     const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
     const removeListenerSpy = vi.spyOn(canvas, 'removeEventListener');
+    const controlsDisposeSpy = vi.spyOn(state.controls!, 'dispose');
+
+    state.controls!.rotateLeft(0.2);
 
     const geometrySpies = [...state.geometryDisposables].map((g) => vi.spyOn(g, 'dispose'));
     const materialSpies = [...state.materialDisposables].map((m) => vi.spyOn(m, 'dispose'));
 
     fixture.destroy();
 
+    expect(cancelRafSpy).toHaveBeenCalledWith(99);
+    expect(state.animationFrameId).toBeNull();
+    expect(controlsDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(state.controls).toBeNull();
     for (const spy of [...geometrySpies, ...materialSpies]) {
       expect(spy).toHaveBeenCalledTimes(1);
     }

@@ -13,6 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export type WebGLRendererFactory = (canvas: HTMLCanvasElement) => THREE.WebGLRenderer;
 
@@ -68,6 +69,19 @@ const CAMERA_FOV = 40;
 const CAMERA_NEAR = 0.05;
 const CAMERA_FAR = 50;
 const CAMERA_MARGIN = 0.08;
+
+/** Angled three-quarter view showing front face, frame depth and side profile. */
+const CAMERA_AZIMUTH_RAD = THREE.MathUtils.degToRad(22);
+const CAMERA_ELEVATION_RAD = THREE.MathUtils.degToRad(10);
+const CAMERA_DEFAULT_DIRECTION = new THREE.Vector3(
+  Math.sin(CAMERA_AZIMUTH_RAD) * Math.cos(CAMERA_ELEVATION_RAD),
+  Math.sin(CAMERA_ELEVATION_RAD),
+  Math.cos(CAMERA_AZIMUTH_RAD) * Math.cos(CAMERA_ELEVATION_RAD),
+).normalize();
+
+const CAMERA_MIN_POLAR_RAD = THREE.MathUtils.degToRad(15);
+const CAMERA_MAX_POLAR_RAD = THREE.MathUtils.degToRad(165);
+const CONTROLS_DAMPING_FACTOR = 0.08;
 
 const DEFAULT_FRAME_COLOR = 'Anthracite';
 const DEFAULT_GLASS_TYPE = 'Double Glazing';
@@ -197,6 +211,7 @@ export class WindowPreview3dComponent {
   private canvas: HTMLCanvasElement | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
+  private controls: OrbitControls | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private windowGroup: THREE.Group | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -206,6 +221,9 @@ export class WindowPreview3dComponent {
   private glassMaterial: THREE.MeshPhysicalMaterial | null = null;
 
   private initialized = false;
+  private isUpdatingControls = false;
+  private isFramingCamera = false;
+  private animationFrameId: number | null = null;
   private lastViewportWidth = 0;
   private lastViewportHeight = 0;
   private currentWidthM = DEFAULT_WIDTH_MM / 1000;
@@ -215,12 +233,50 @@ export class WindowPreview3dComponent {
   private readonly geometryDisposables = new Set<THREE.BufferGeometry>();
   private readonly materialDisposables = new Set<THREE.Material>();
 
+  private readonly handleControlsChange = (): void => {
+    if (this.isUpdatingControls || this.isFramingCamera || untracked(this.unavailable)) {
+      return;
+    }
+
+    this.render();
+    this.scheduleAnimationFrame();
+  };
+
+  private readonly handleAnimationFrame = (): void => {
+    this.animationFrameId = null;
+
+    if (!this.controls || untracked(this.unavailable)) {
+      return;
+    }
+
+    this.isUpdatingControls = true;
+    let moved = false;
+    try {
+      moved = this.controls.update();
+    } finally {
+      this.isUpdatingControls = false;
+    }
+
+    if (moved) {
+      this.render();
+      this.scheduleAnimationFrame();
+    }
+  };
+
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     this.unavailable.set(true);
+    this.stopAnimationLoop();
+    if (this.controls) {
+      this.controls.enabled = false;
+    }
   };
+
   private readonly handleContextRestored = (): void => {
     this.unavailable.set(false);
+    if (this.controls) {
+      this.controls.enabled = true;
+    }
     if (!this.handleResize(true)) {
       this.render();
     }
@@ -239,7 +295,7 @@ export class WindowPreview3dComponent {
       }
 
       this.rebuildWindowGeometry();
-      this.updateCameraFraming();
+      this.updateCameraFraming(false);
       this.render();
     });
 
@@ -279,7 +335,7 @@ export class WindowPreview3dComponent {
       this.scene.background = new THREE.Color(BACKGROUND_COLOR);
 
       this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, CAMERA_NEAR, CAMERA_FAR);
-      this.camera.position.set(0, 0, 3);
+      this.initControls(canvas);
 
       this.addLights();
       this.initMaterials();
@@ -303,6 +359,24 @@ export class WindowPreview3dComponent {
       this.unavailable.set(true);
       this.dispose();
     }
+  }
+
+  private initControls(canvas: HTMLCanvasElement): void {
+    if (!this.camera || this.controls) {
+      return;
+    }
+
+    const controls = new OrbitControls(this.camera, canvas);
+    controls.target.set(0, 0, 0);
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    controls.enablePan = true;
+    controls.enableDamping = true;
+    controls.dampingFactor = CONTROLS_DAMPING_FACTOR;
+    controls.minPolarAngle = CAMERA_MIN_POLAR_RAD;
+    controls.maxPolarAngle = CAMERA_MAX_POLAR_RAD;
+    controls.addEventListener('change', this.handleControlsChange);
+    this.controls = controls;
   }
 
   private addLights(): void {
@@ -458,28 +532,91 @@ export class WindowPreview3dComponent {
     this.renderer.setSize(width, height, false);
 
     this.camera.aspect = width / height;
-    this.updateCameraFraming();
+    this.updateCameraFraming(!this.initialized);
     this.render();
     return true;
   }
 
-  private updateCameraFraming(): void {
+  private updateCameraFraming(resetAngle: boolean): void {
     if (!this.camera) {
       return;
     }
 
-    this.camera.position.set(0, 0, this.fitDistance(this.camera.aspect));
+    const target = this.controls?.target ?? new THREE.Vector3(0, 0, 0);
+    const viewDirection = new THREE.Vector3();
+
+    if (resetAngle) {
+      viewDirection.copy(CAMERA_DEFAULT_DIRECTION);
+    } else {
+      viewDirection.subVectors(this.camera.position, target);
+      if (viewDirection.lengthSq() < 1e-6) {
+        viewDirection.copy(CAMERA_DEFAULT_DIRECTION);
+      } else {
+        viewDirection.normalize();
+      }
+    }
+
+    const distance = this.fitDistance(this.camera.aspect, viewDirection);
+    this.camera.position.copy(target).addScaledVector(viewDirection, distance);
+    this.camera.lookAt(target);
     this.camera.updateProjectionMatrix();
+
+    if (this.controls) {
+      this.controls.minDistance = Math.max(0.35, distance * 0.35);
+      this.controls.maxDistance = Math.max(3.5, distance * 3.5);
+
+      const previousDamping = this.controls.enableDamping;
+      this.isFramingCamera = true;
+      this.controls.enableDamping = false;
+      try {
+        this.controls.update();
+      } finally {
+        this.controls.enableDamping = previousDamping;
+        this.isFramingCamera = false;
+      }
+
+      if (resetAngle) {
+        this.controls.saveState();
+      }
+    }
   }
 
-  /** Distance at which the whole window fits, in a container of any aspect ratio. */
-  private fitDistance(aspect: number): number {
+  /** Distance along `viewDirection` at which the 3D window bounding box fits cleanly with margin. */
+  private fitDistance(aspect: number, viewDirection: THREE.Vector3): number {
     const safeAspect = aspect > 0 ? aspect : 1;
+    const forward = viewDirection.clone().normalize();
+    const worldUp = Math.abs(forward.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(worldUp, forward).normalize();
+    const up = new THREE.Vector3().crossVectors(forward, right).normalize();
+
+    const hx = this.currentWidthM / 2;
+    const hy = this.currentHeightM / 2;
+    const hz = FRAME_DEPTH / 2;
+
+    const projW = Math.abs(right.x) * hx + Math.abs(right.y) * hy + Math.abs(right.z) * hz;
+    const projH = Math.abs(up.x) * hx + Math.abs(up.y) * hy + Math.abs(up.z) * hz;
+    const projD = Math.abs(forward.x) * hx + Math.abs(forward.y) * hy + Math.abs(forward.z) * hz;
+
     const verticalFov = THREE.MathUtils.degToRad(CAMERA_FOV);
     const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * safeAspect);
-    const forHeight = (this.currentHeightM / 2 + CAMERA_MARGIN) / Math.tan(verticalFov / 2);
-    const forWidth = (this.currentWidthM / 2 + CAMERA_MARGIN) / Math.tan(horizontalFov / 2);
-    return Math.max(forHeight, forWidth) + FRAME_DEPTH / 2;
+    const forHeight = (projH + CAMERA_MARGIN) / Math.tan(verticalFov / 2);
+    const forWidth = (projW + CAMERA_MARGIN) / Math.tan(horizontalFov / 2);
+    return Math.max(forHeight, forWidth) + projD;
+  }
+
+  private scheduleAnimationFrame(): void {
+    if (this.animationFrameId !== null || untracked(this.unavailable)) {
+      return;
+    }
+
+    this.animationFrameId = window.requestAnimationFrame(this.handleAnimationFrame);
+  }
+
+  private stopAnimationLoop(): void {
+    if (this.animationFrameId !== null) {
+      window.cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
   }
 
   private render(): void {
@@ -511,9 +648,16 @@ export class WindowPreview3dComponent {
     this.initialized = false;
     this.lastViewportWidth = 0;
     this.lastViewportHeight = 0;
+    this.stopAnimationLoop();
 
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+
+    if (this.controls) {
+      this.controls.removeEventListener('change', this.handleControlsChange);
+      this.controls.dispose();
+      this.controls = null;
+    }
 
     if (this.canvas) {
       this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
