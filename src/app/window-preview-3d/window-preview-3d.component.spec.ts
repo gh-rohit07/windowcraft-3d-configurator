@@ -47,8 +47,16 @@ interface PreviewInternalState {
   handleAnimationFrame: FrameRequestCallback;
   hasInitialFraming: boolean;
   hasCustomZoom: boolean;
+  sashFrontGroup: THREE.Group | null;
+  sashBackGroup: THREE.Group | null;
+  closedSashOffsetX: number;
+  maxSashTravelM: number;
+  appliedFrontOpen: number;
+  appliedBackOpen: number;
+  raycaster: THREE.Raycaster;
   requestRender: () => void;
   resetCameraFraming: () => void;
+  resetSashPositions: () => void;
   unavailable: () => boolean;
 }
 
@@ -553,13 +561,16 @@ describe('WindowPreview3dComponent', () => {
     expect(frontGaskets.reduce((sum, im) => sum + im.count, 0)).toBe(4);
     expect(frontGaskets[0].material).toBe(state.sealMaterial);
 
-    // Central meeting stile interlock, weatherseals and end caps
-    const meetingStile = group.getObjectByName('meeting-stile') as THREE.Mesh<THREE.BoxGeometry>;
+    // Central meeting stile interlock, weatherseals and end caps attached to rear sash
+    group.updateMatrixWorld(true);
+    const meetingStile = sashBack.getObjectByName('meeting-stile') as THREE.Mesh<THREE.BoxGeometry>;
     expect(meetingStile).toBeInstanceOf(THREE.Mesh);
-    expect(meetingStile.position.x).toBe(0);
-    expect(meetingStile.position.z).toBe(0);
-    const meetingSeals = group.getObjectByName('meeting-stile-seal') as THREE.InstancedMesh;
-    const meetingCaps = group.getObjectByName('meeting-stile-cap') as THREE.InstancedMesh;
+    const meetingWorldPos = new THREE.Vector3();
+    meetingStile.getWorldPosition(meetingWorldPos);
+    expect(meetingWorldPos.x).toBeCloseTo(0, 5);
+    expect(meetingWorldPos.z).toBeCloseTo(-0.00025, 5);
+    const meetingSeals = sashBack.getObjectByName('meeting-stile-seal') as THREE.InstancedMesh;
+    const meetingCaps = sashBack.getObjectByName('meeting-stile-cap') as THREE.InstancedMesh;
     expect(meetingSeals).toBeInstanceOf(THREE.InstancedMesh);
     expect(meetingSeals.count).toBe(2);
     expect(meetingSeals.material).toBe(state.sealMaterial);
@@ -744,19 +755,21 @@ describe('WindowPreview3dComponent', () => {
         expect(railBox.max.y).toBeLessThanOrEqual(expectedSashHeight / 2 + eps);
       }
 
-      // Meeting stile and caps stay centered on the interlock channel.
-      const meetingStileBox = new THREE.Box3().setFromObject(group.getObjectByName('meeting-stile')!);
+      // Meeting stile and caps stay centered on the interlock channel and clear track ribs + front sash.
+      const expectedInterlockHeight = expectedSashHeight - (0.009 + 0.001) * 2;
+      const meetingStileBox = new THREE.Box3().setFromObject(sashBack.getObjectByName('meeting-stile')!);
       expect((meetingStileBox.min.x + meetingStileBox.max.x) / 2).toBeCloseTo(0, 5);
-      expect((meetingStileBox.min.z + meetingStileBox.max.z) / 2).toBeCloseTo(0, 5);
-      expect(meetingStileBox.max.y - meetingStileBox.min.y).toBeCloseTo(expectedSashHeight, 5);
+      expect((meetingStileBox.min.z + meetingStileBox.max.z) / 2).toBeCloseTo(-0.00025, 5);
+      expect(meetingStileBox.max.z).toBeLessThan(0.0035);
+      expect(meetingStileBox.max.y - meetingStileBox.min.y).toBeCloseTo(expectedInterlockHeight, 5);
 
-      const capBoxes = group.children
+      const capBoxes = sashBack.children
         .filter((c) => c.name === 'meeting-stile-cap')
         .flatMap(expandWorldBoxes)
         .sort((a, b) => a.min.y - b.min.y);
       expect(capBoxes).toHaveLength(2);
-      expect(capBoxes[0].min.y).toBeCloseTo(-expectedSashHeight / 2, 5);
-      expect(capBoxes[1].max.y).toBeCloseTo(expectedSashHeight / 2, 5);
+      expect(capBoxes[0].min.y).toBeCloseTo(-expectedInterlockHeight / 2, 5);
+      expect(capBoxes[1].max.y).toBeCloseTo(expectedInterlockHeight / 2, 5);
     },
   );
 
@@ -1363,7 +1376,7 @@ describe('WindowPreview3dComponent', () => {
     expect(horizontal.geometry.parameters.width).toBeCloseTo(2.4, 5);
     expect(vertical.geometry.parameters.height).toBeCloseTo(expectedInnerHeight, 5);
     expect(trackBase.geometry.parameters.width).toBeCloseTo(expectedTrackSpan, 5);
-    expect(meetingStile.geometry.parameters.height).toBeCloseTo(expectedSashHeight, 5);
+    expect(meetingStile.geometry.parameters.height).toBeCloseTo(expectedSashHeight - 0.02, 5);
     expect(pane.geometry.parameters.width).toBeCloseTo(expectedSashWidth - 0.026 * 2, 5);
     expect(pane.geometry.parameters.height).toBeCloseTo(expectedSashHeight - 0.026 * 2, 5);
     expect(state.camera!.position.length()).toBeGreaterThan(initialDistance);
@@ -1899,6 +1912,355 @@ describe('WindowPreview3dComponent', () => {
     },
   );
 
+  it('moves front and rear sashes independently on their groups with all attached hardware and zero geometry rebuilds', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent({ width: 1200, height: 1000 });
+    const state = getSceneState(fixture);
+    const group = state.windowGroup!;
+
+    const frontSash = state.sashFrontGroup!;
+    const backSash = state.sashBackGroup!;
+    const frontPane = frontSash.getObjectByName('glass-pane')!;
+    const frontHandle = frontSash.getObjectByName('sash-handle')!;
+    const frontLock = frontSash.getObjectByName('sash-lock')!;
+    const backHandle = backSash.getObjectByName('sash-handle')!;
+    const lockKeeper = backSash.getObjectByName('lock-keeper')!;
+    const meetingStile = backSash.getObjectByName('meeting-stile')!;
+
+    const initialFrontX = frontSash.position.x;
+    const initialBackX = backSash.position.x;
+    const frontPaneStartWorld = new THREE.Vector3();
+    const frontHandleStartWorld = new THREE.Vector3();
+    const frontLockStartWorld = new THREE.Vector3();
+    const backHandleStartWorld = new THREE.Vector3();
+    const keeperStartWorld = new THREE.Vector3();
+    const meetingStartWorld = new THREE.Vector3();
+    frontPane.getWorldPosition(frontPaneStartWorld);
+    frontHandle.getWorldPosition(frontHandleStartWorld);
+    frontLock.getWorldPosition(frontLockStartWorld);
+    backHandle.getWorldPosition(backHandleStartWorld);
+    lockKeeper.getWorldPosition(keeperStartWorld);
+    meetingStile.getWorldPosition(meetingStartWorld);
+
+    const staticCornerBefore = state.staticGeometries!['frameCornerJoint'];
+    const widthRailBefore = state.widthGeometryCache!['sashRail'];
+    const heightStileBefore = state.heightGeometryCache!['sashStile'];
+    const geomSpies = [...state.geometryDisposables].map((g) => vi.spyOn(g, 'dispose'));
+
+    fake.renderSpy.mockClear();
+
+    // Open front sash to 50% (slides left, -X); rear sash stays still.
+    fixture.componentRef.setInput('frontSashOpen', 0.5);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+
+    const expectedFrontDelta = -0.5 * state.maxSashTravelM;
+    expect(frontSash.position.x).toBeCloseTo(initialFrontX + expectedFrontDelta, 5);
+    expect(backSash.position.x).toBeCloseTo(initialBackX, 5);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    const movedPos = new THREE.Vector3();
+    frontPane.getWorldPosition(movedPos);
+    expect(movedPos.x).toBeCloseTo(frontPaneStartWorld.x + expectedFrontDelta, 5);
+    frontHandle.getWorldPosition(movedPos);
+    expect(movedPos.x).toBeCloseTo(frontHandleStartWorld.x + expectedFrontDelta, 5);
+    frontLock.getWorldPosition(movedPos);
+    expect(movedPos.x).toBeCloseTo(frontLockStartWorld.x + expectedFrontDelta, 5);
+
+    // Close front, open rear sash to 40% (slides right, +X); front stays at 0.
+    fixture.componentRef.setInput('frontSashOpen', 0);
+    fixture.componentRef.setInput('backSashOpen', 0.4);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+
+    const expectedBackDelta = 0.4 * state.maxSashTravelM;
+    expect(frontSash.position.x).toBeCloseTo(initialFrontX, 5);
+    expect(backSash.position.x).toBeCloseTo(initialBackX + expectedBackDelta, 5);
+    backHandle.getWorldPosition(movedPos);
+    expect(movedPos.x).toBeCloseTo(backHandleStartWorld.x + expectedBackDelta, 5);
+    lockKeeper.getWorldPosition(movedPos);
+    expect(movedPos.x).toBeCloseTo(keeperStartWorld.x + expectedBackDelta, 5);
+    meetingStile.getWorldPosition(movedPos);
+    expect(movedPos.x).toBeCloseTo(meetingStartWorld.x + expectedBackDelta, 5);
+
+    // Reset returns both sashes seamlessly.
+    state.resetSashPositions();
+    raf.flushAll();
+    expect(fixture.componentInstance.frontSashOpen()).toBe(0);
+    expect(fixture.componentInstance.backSashOpen()).toBe(0);
+    expect(frontSash.position.x).toBeCloseTo(initialFrontX, 5);
+    expect(backSash.position.x).toBeCloseTo(initialBackX, 5);
+
+    for (const spy of geomSpies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+    expect(state.geometryDisposables.size).toBe(EXPECTED_SHARED_GEOMETRY_COUNT);
+    expect(state.instancedMeshDisposables.size).toBe(EXPECTED_INSTANCED_MESH_COUNT);
+    expect(collectMeshes(group)).toHaveLength(EXPECTED_DRAW_CALL_MESH_COUNT);
+    expect(state.staticGeometries!['frameCornerJoint']).toBe(staticCornerBefore);
+    expect(state.widthGeometryCache!['sashRail']).toBe(widthRailBefore);
+    expect(state.heightGeometryCache!['sashStile']).toBe(heightStileBefore);
+  });
+
+  it.each([
+    { widthMm: 300, expectedLmaxM: 0.049 },
+    { widthMm: 1200, expectedLmaxM: 0.499 },
+    { widthMm: 4000, expectedLmaxM: 1.899 },
+  ])(
+    'enforces coupled handle-clearance and jamb limits at $widthMm mm width and clears tracks/meeting stile',
+    async ({ widthMm, expectedLmaxM }) => {
+      const raf = mockAnimationFrames();
+      const fixture = await setupComponent({ width: widthMm, height: 1000 });
+      const state = getSceneState(fixture);
+      const group = state.windowGroup!;
+
+      expect(state.maxSashTravelM).toBeCloseTo(expectedLmaxM, 5);
+      const trackSpanHalf = (widthMm / 1000 - 0.136) / 2;
+
+      // Open front sash 60%, then ask rear sash for 80%: rear clamps to 40% without moving front.
+      fixture.componentRef.setInput('frontSashOpen', 0.6);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+
+      fixture.componentRef.setInput('backSashOpen', 0.8);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+
+      expect(fixture.componentInstance.frontSashOpen()).toBeCloseTo(0.6, 5);
+      expect(fixture.componentInstance.backSashOpen()).toBeCloseTo(0.4, 5);
+
+      const frontSash = state.sashFrontGroup!;
+      const backSash = state.sashBackGroup!;
+      const meetingStile = backSash.getObjectByName('meeting-stile') as THREE.Mesh;
+      const meetingSeals = backSash.getObjectByName('meeting-stile-seal') as THREE.InstancedMesh;
+      const meetingCaps = backSash.getObjectByName('meeting-stile-cap') as THREE.InstancedMesh;
+      const bottomRibs = group.getObjectByName('track-bottom-rib') as THREE.InstancedMesh;
+      const topRibs = group.getObjectByName('track-top-rib') as THREE.InstancedMesh;
+      const backHandle = backSash.getObjectByName('sash-handle')!;
+      const backGrip = backHandle.getObjectByName('handle-grip')!;
+
+      const assertNoIntersectionsAndInBounds = () => {
+        group.updateMatrixWorld(true);
+        const frontBox = new THREE.Box3().setFromObject(frontSash.getObjectByName('sash-rail')!);
+        const frontStileBox = new THREE.Box3().setFromObject(
+          frontSash.getObjectByName('sash-stile')!,
+        );
+        const backBox = new THREE.Box3().setFromObject(backSash.getObjectByName('sash-rail')!);
+        expect(backBox.min.x).toBeGreaterThanOrEqual(-trackSpanHalf - 1e-5);
+        expect(backBox.max.x).toBeLessThanOrEqual(trackSpanHalf + 1e-5);
+        expect(frontBox.min.x).toBeGreaterThanOrEqual(-trackSpanHalf - 1e-5);
+        expect(frontBox.max.x).toBeLessThanOrEqual(trackSpanHalf + 1e-5);
+
+        const backGripBox = new THREE.Box3().setFromObject(backGrip);
+        expect(backGripBox.intersectsBox(frontStileBox)).toBe(false);
+        expect(backGripBox.intersectsBox(frontBox)).toBe(false);
+
+        const stileBox = new THREE.Box3().setFromObject(meetingStile);
+        const sealBoxes = expandWorldBoxes(meetingSeals);
+        const capBoxes = expandWorldBoxes(meetingCaps);
+        const ribBoxes = [...expandWorldBoxes(bottomRibs), ...expandWorldBoxes(topRibs)];
+
+        for (const box of [stileBox, ...sealBoxes, ...capBoxes]) {
+          expect(box.intersectsBox(frontStileBox)).toBe(false);
+          expect(box.intersectsBox(frontBox)).toBe(false);
+          for (const ribBox of ribBoxes) {
+            expect(box.intersectsBox(ribBox)).toBe(false);
+          }
+        }
+      };
+
+      assertNoIntersectionsAndInBounds();
+
+      // Also test (1, 0) and (0, 1) extremes and invalid negative/NaN clamp.
+      fixture.componentRef.setInput('backSashOpen', -0.3);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentRef.setInput('frontSashOpen', 1.4);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+      expect(fixture.componentInstance.frontSashOpen()).toBe(1);
+      expect(fixture.componentInstance.backSashOpen()).toBe(0);
+      assertNoIntersectionsAndInBounds();
+
+      fixture.componentRef.setInput('frontSashOpen', 0);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentRef.setInput('backSashOpen', 1.2);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      raf.flushAll();
+      expect(fixture.componentInstance.frontSashOpen()).toBe(0);
+      expect(fixture.componentInstance.backSashOpen()).toBe(1);
+      assertNoIntersectionsAndInBounds();
+    },
+  );
+
+  it('preserves normalized sash openings across width resizes and keeps sashes inside updated jamb bounds', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent({ width: 1200, height: 1000 });
+    const state = getSceneState(fixture);
+
+    fixture.componentRef.setInput('frontSashOpen', 0.45);
+    fixture.componentRef.setInput('backSashOpen', 0.25);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+
+    // Shrink width dramatically while sashes remain open: normalized openings stay intact, X rescales inside frame.
+    fixture.componentRef.setInput('width', 300);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+
+    expect(fixture.componentInstance.frontSashOpen()).toBeCloseTo(0.45, 5);
+    expect(fixture.componentInstance.backSashOpen()).toBeCloseTo(0.25, 5);
+    expect(state.sashFrontGroup!.position.x).toBeCloseTo(
+      state.closedSashOffsetX - 0.45 * state.maxSashTravelM,
+      5,
+    );
+    expect(state.sashBackGroup!.position.x).toBeCloseTo(
+      -state.closedSashOffsetX + 0.25 * state.maxSashTravelM,
+      5,
+    );
+    const minWidthTrackHalf = (0.3 - 0.136) / 2;
+    const minFrontRailBox = new THREE.Box3().setFromObject(
+      state.sashFrontGroup!.getObjectByName('sash-rail')!,
+    );
+    const minBackRailBox = new THREE.Box3().setFromObject(
+      state.sashBackGroup!.getObjectByName('sash-rail')!,
+    );
+    expect(minFrontRailBox.min.x).toBeGreaterThanOrEqual(-minWidthTrackHalf - 1e-5);
+    expect(minBackRailBox.max.x).toBeLessThanOrEqual(minWidthTrackHalf + 1e-5);
+
+    // Grow width to 4000 mm: normalized openings remain preserved.
+    fixture.componentRef.setInput('width', 4000);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    raf.flushAll();
+
+    expect(state.sashFrontGroup!.position.x).toBeCloseTo(
+      state.closedSashOffsetX - 0.45 * state.maxSashTravelM,
+      5,
+    );
+    expect(state.sashBackGroup!.position.x).toBeCloseTo(
+      -state.closedSashOffsetX + 0.25 * state.maxSashTravelM,
+      5,
+    );
+  });
+
+  it('drags hit sash via pointer raycast while locking OrbitControls and restores controls on cancel or background pointer', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent({ width: 1200, height: 1000 });
+    const state = getSceneState(fixture);
+    const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
+    Object.defineProperty(canvas, 'setPointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(canvas, 'releasePointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(canvas, 'hasPointerCapture', {
+      configurable: true,
+      value: vi.fn(() => true),
+    });
+
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 600,
+      height: 320,
+      right: 600,
+      bottom: 320,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const frontPane = state.sashFrontGroup!.getObjectByName('glass-pane')!;
+    const intersectSpy = vi.spyOn(state.raycaster, 'intersectObjects');
+
+    // Mock background miss: OrbitControls stays enabled.
+    intersectSpy.mockReturnValue([]);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 1,
+        button: 0,
+        clientX: 30,
+        clientY: 30,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(true);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 30, clientY: 30 }),
+    );
+
+    // Mock hit on front sash: pointerdown disables OrbitControls, pointermove opens sash left (-X).
+    intersectSpy.mockReturnValue([
+      {
+        distance: 1.5,
+        point: new THREE.Vector3(0.25, 0, 0.0145),
+        object: frontPane,
+      } as THREE.Intersection,
+    ]);
+
+    fake.renderSpy.mockClear();
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 2,
+        button: 0,
+        clientX: 400,
+        clientY: 160,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(false);
+
+    // Drag left on screen -> front sash opens cleanly without OrbitControls moving camera.
+    const camPosBeforeDrag = state.camera!.position.clone();
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 2,
+        clientX: 250,
+        clientY: 160,
+      }),
+    );
+    raf.flushAll();
+
+    expect(fixture.componentInstance.frontSashOpen()).toBeGreaterThan(0);
+    expect(state.camera!.position.distanceTo(camPosBeforeDrag)).toBeLessThan(1e-6);
+    expect(fake.renderSpy).toHaveBeenCalledTimes(1);
+
+    // Pointerup restores OrbitControls and clears grabbing cursor.
+    canvas.dispatchEvent(
+      new PointerEvent('pointerup', {
+        pointerId: 2,
+        clientX: 250,
+        clientY: 160,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(true);
+    expect(canvas.style.cursor).toBe('');
+
+    // Pointercancel during an active drag also cleanly restores OrbitControls.
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 3,
+        button: 0,
+        clientX: 250,
+        clientY: 160,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(false);
+    canvas.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 3 }));
+    expect(state.controls!.enabled).toBe(true);
+  });
+
   it('handles webglcontextlost and webglcontextrestored without duplicating controls, listeners or leaking environment targets', async () => {
     vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
     const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
@@ -1993,6 +2355,11 @@ describe('WindowPreview3dComponent', () => {
     expect(removeDocListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextlost', expect.any(Function));
     expect(removeListenerSpy).toHaveBeenCalledWith('webglcontextrestored', expect.any(Function));
+    expect(removeListenerSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+    expect(removeListenerSpy).toHaveBeenCalledWith('pointermove', expect.any(Function), true);
+    expect(removeListenerSpy).toHaveBeenCalledWith('pointerup', expect.any(Function), true);
+    expect(removeListenerSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function), true);
+    expect(removeListenerSpy).toHaveBeenCalledWith('lostpointercapture', expect.any(Function));
     expect(fake.disposeSpy).toHaveBeenCalledTimes(1);
     expect(fake.forceContextLossSpy).toHaveBeenCalledTimes(1);
   });

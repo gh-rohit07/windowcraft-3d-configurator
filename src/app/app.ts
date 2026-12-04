@@ -22,6 +22,8 @@ export class App {
   private readonly _heightInput = signal(String(DEFAULT_HEIGHT_MM));
   private readonly _frameColor = signal('Anthracite');
   private readonly _glassType = signal('Double Glazing');
+  private readonly _frontSashOpen = signal(0);
+  private readonly _backSashOpen = signal(0);
 
   get width(): number {
     return this._width();
@@ -69,8 +71,47 @@ export class App {
     this._glassType.set(value);
   }
 
+  get frontSashOpen(): number {
+    return this._frontSashOpen();
+  }
+  set frontSashOpen(value: number) {
+    this._frontSashOpen.set(this.clampSashOpen(value, this._backSashOpen()));
+  }
+
+  get backSashOpen(): number {
+    return this._backSashOpen();
+  }
+  set backSashOpen(value: number) {
+    this._backSashOpen.set(this.clampSashOpen(value, this._frontSashOpen()));
+  }
+
+  get frontSashPercent(): number {
+    return Math.round(this._frontSashOpen() * 100);
+  }
+
+  get backSashPercent(): number {
+    return Math.round(this._backSashOpen() * 100);
+  }
+
   get estimatedPrice(): number {
     return this._width() * this._height() * 0.015;
+  }
+
+  onFrontSashInput(target: HTMLInputElement): void {
+    const clamped = this.clampSashOpen(Number(target.value) / 100, this._backSashOpen());
+    this._frontSashOpen.set(clamped);
+    target.value = String(Math.round(clamped * 100));
+  }
+
+  onBackSashInput(target: HTMLInputElement): void {
+    const clamped = this.clampSashOpen(Number(target.value) / 100, this._frontSashOpen());
+    this._backSashOpen.set(clamped);
+    target.value = String(Math.round(clamped * 100));
+  }
+
+  resetSashes(): void {
+    this._frontSashOpen.set(0);
+    this._backSashOpen.set(0);
   }
 
   onWidthInput(rawValue: string): void {
@@ -127,5 +168,14 @@ export class App {
     }
 
     return Math.min(max, Math.max(min, value));
+  }
+
+  private clampSashOpen(value: number, otherOpen: number): number {
+    if (!Number.isFinite(value)) {
+      return 0;
+    }
+
+    const maxAllowed = Math.max(0, 1 - otherOpen);
+    return Math.min(maxAllowed, Math.max(0, value));
   }
 }

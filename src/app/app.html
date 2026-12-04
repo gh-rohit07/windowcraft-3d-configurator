@@ -106,6 +106,55 @@
           <option value="Tinted Solar Glass">Tinted Solar Glass</option>
         </select>
       </div>
+
+      <div class="field">
+        <div class="field__header">
+          <label class="field__label" for="frontSashOpen">Front sash opening</label>
+          <span class="field__value">{{ frontSashPercent }}%</span>
+        </div>
+        <input
+          id="frontSashOpen"
+          class="field__range"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="frontSashPercent"
+          (input)="onFrontSashInput($any($event.target))"
+          aria-describedby="sashes-hint"
+        />
+      </div>
+
+      <div class="field">
+        <div class="field__header">
+          <label class="field__label" for="backSashOpen">Rear sash opening</label>
+          <span class="field__value">{{ backSashPercent }}%</span>
+        </div>
+        <input
+          id="backSashOpen"
+          class="field__range"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="backSashPercent"
+          (input)="onBackSashInput($any($event.target))"
+          aria-describedby="sashes-hint"
+        />
+        <p class="field__hint" id="sashes-hint">
+          Drag sashes in 3D or use sliders (combined travel up to 100%).
+        </p>
+      </div>
+
+      <button
+        id="resetSashes"
+        type="button"
+        class="panel__reset"
+        [disabled]="frontSashPercent === 0 && backSashPercent === 0"
+        (click)="resetSashes()"
+      >
+        Close sashes
+      </button>
     </form>
 
     <!-- Preview + estimate -->
@@ -154,6 +203,8 @@
           [height]="height"
           [frameColor]="frameColor"
           [glassType]="glassType"
+          [(frontSashOpen)]="frontSashOpen"
+          [(backSashOpen)]="backSashOpen"
         />
       </section>
 

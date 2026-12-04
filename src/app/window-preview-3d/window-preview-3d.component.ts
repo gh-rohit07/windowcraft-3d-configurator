@@ -8,6 +8,7 @@ import {
   effect,
   inject,
   input,
+  model,
   signal,
   untracked,
   viewChild,
@@ -134,18 +135,21 @@ const GASKET_THICKNESS = 0.002;
 const GASKET_DEPTH = 0.011;
 const MEETING_STILE_OVERLAP = 0.024;
 const INTERLOCK_WIDTH = 0.012;
-const INTERLOCK_DEPTH = 0.01;
+const INTERLOCK_DEPTH = 0.006;
+const INTERLOCK_WORLD_Z = -0.00025;
+const INTERLOCK_RIB_CLEARANCE = 0.001;
 const INTERLOCK_SEAL_WIDTH = 0.003;
-const INTERLOCK_SEAL_DEPTH = 0.008;
+const INTERLOCK_SEAL_DEPTH = 0.0055;
 const INTERLOCK_CAP_WIDTH = 0.015;
 const INTERLOCK_CAP_HEIGHT = 0.007;
-const INTERLOCK_CAP_DEPTH = 0.012;
+const INTERLOCK_CAP_DEPTH = 0.006;
 
 /** Glass: 10 mm thick architectural glass seated inside each sash frame. */
 const GLASS_THICKNESS = 0.01;
 
 /** Architectural pull handles and central cam-lock hardware. */
 const HANDLE_PLATE_WIDTH = 0.016;
+const SASH_HANDLE_CLEARANCE = SASH_PROFILE / 2 + HANDLE_PLATE_WIDTH / 2;
 const HANDLE_PLATE_DEPTH = 0.004;
 const HANDLE_PLATE_BEVEL = 0.001;
 const HANDLE_STAND_RADIUS_TOP = 0.0042;
@@ -434,6 +438,8 @@ export class WindowPreview3dComponent {
   readonly height = input<number>(DEFAULT_HEIGHT_MM);
   readonly frameColor = input<string>(DEFAULT_FRAME_COLOR);
   readonly glassType = input<string>(DEFAULT_GLASS_TYPE);
+  readonly frontSashOpen = model<number>(0);
+  readonly backSashOpen = model<number>(0);
 
   private readonly containerRef = viewChild.required<ElementRef<HTMLDivElement>>('container');
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
@@ -481,6 +487,25 @@ export class WindowPreview3dComponent {
   private currentHeightM = DEFAULT_HEIGHT_MM / 1000;
   private appliedFramePreset: FrameMaterialPreset | null = null;
   private appliedGlassPreset: GlassMaterialPreset | null = null;
+
+  private sashBackGroup: THREE.Group | null = null;
+  private sashFrontGroup: THREE.Group | null = null;
+  private closedSashOffsetX = 0;
+  private maxSashTravelM = 0;
+  private appliedFrontOpen = 0;
+  private appliedBackOpen = 0;
+
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerNdc = new THREE.Vector2();
+  private readonly dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  private readonly dragPointScratch = new THREE.Vector3();
+  private activeSashDrag: {
+    readonly sash: 'front' | 'back';
+    readonly pointerId: number;
+    readonly startWorldX: number;
+    readonly startOpen: number;
+    readonly planeZ: number;
+  } | null = null;
 
   /** Separate geometry vs persistent material tracking so dimension rebuilds never leak or dispose live materials. */
   private readonly geometryDisposables = new Set<THREE.BufferGeometry>();
@@ -572,9 +597,95 @@ export class WindowPreview3dComponent {
     }
   };
 
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (
+      event.button !== 0 ||
+      untracked(this.unavailable) ||
+      !this.canvas ||
+      !this.camera ||
+      !this.sashFrontGroup ||
+      !this.sashBackGroup ||
+      !this.controls
+    ) {
+      return;
+    }
+
+    const hit = this.raycastSashTarget(event);
+    if (!hit) {
+      return;
+    }
+
+    const sashGroup = hit.sash === 'front' ? this.sashFrontGroup : this.sashBackGroup;
+    const worldPos = new THREE.Vector3();
+    sashGroup.getWorldPosition(worldPos);
+    const startPoint = this.intersectDragPlane(event, worldPos.z);
+    if (!startPoint) {
+      return;
+    }
+
+    this.activeSashDrag = {
+      sash: hit.sash,
+      pointerId: event.pointerId,
+      startWorldX: startPoint.x,
+      startOpen: hit.sash === 'front' ? this.appliedFrontOpen : this.appliedBackOpen,
+      planeZ: worldPos.z,
+    };
+    this.controls.enabled = false;
+    event.preventDefault();
+    event.stopPropagation();
+    this.canvas.setPointerCapture?.(event.pointerId);
+    this.updateCanvasCursor(true, true);
+  };
+
+  private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (untracked(this.unavailable) || !this.canvas || !this.camera) {
+      return;
+    }
+
+    const drag = this.activeSashDrag;
+    if (drag) {
+      if (event.pointerId !== drag.pointerId) {
+        return;
+      }
+
+      event.stopPropagation();
+      const point = this.intersectDragPlane(event, drag.planeZ);
+      if (!point) {
+        return;
+      }
+
+      if (this.maxSashTravelM <= 0) {
+        return;
+      }
+
+      const deltaX = point.x - drag.startWorldX;
+      const rawOpen =
+        drag.sash === 'front'
+          ? drag.startOpen - deltaX / this.maxSashTravelM
+          : drag.startOpen + deltaX / this.maxSashTravelM;
+      this.setInteractiveSashOpen(drag.sash, rawOpen);
+      return;
+    }
+
+    const hovered = this.raycastSashTarget(event) !== null;
+    this.updateCanvasCursor(hovered, false);
+  };
+
+  private readonly handlePointerEnd = (event: PointerEvent): void => {
+    if (!this.activeSashDrag || event.pointerId !== this.activeSashDrag.pointerId) {
+      return;
+    }
+
+    event.stopPropagation();
+    this.cancelActiveSashDrag();
+    this.updateCanvasCursor(false, false);
+  };
+
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     this.unavailable.set(true);
+    this.cancelActiveSashDrag();
+    this.updateCanvasCursor(false, false);
     this.stopAnimationLoop();
     if (this.controls) {
       this.controls.enabled = false;
@@ -649,6 +760,19 @@ export class WindowPreview3dComponent {
         this.requestRender();
       }
     });
+
+    effect(() => {
+      const rawFront = this.frontSashOpen();
+      const rawBack = this.backSashOpen();
+
+      if (!this.initialized) {
+        return;
+      }
+
+      if (this.syncSashOpenState(rawFront, rawBack, false)) {
+        this.requestRender();
+      }
+    });
   }
 
   private initThree(): void {
@@ -681,6 +805,11 @@ export class WindowPreview3dComponent {
 
       canvas.addEventListener('webglcontextlost', this.handleContextLost);
       canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+      canvas.addEventListener('pointerdown', this.handlePointerDown, true);
+      canvas.addEventListener('pointermove', this.handlePointerMove, true);
+      canvas.addEventListener('pointerup', this.handlePointerEnd, true);
+      canvas.addEventListener('pointercancel', this.handlePointerEnd, true);
+      canvas.addEventListener('lostpointercapture', this.handlePointerEnd);
 
       this.isPageVisible = typeof document === 'undefined' ? true : !document.hidden;
       if (typeof document !== 'undefined') {
@@ -883,6 +1012,7 @@ export class WindowPreview3dComponent {
     const trackSpan = innerWidth - JAMB_REVEAL_WIDTH * 2;
     const sashWidth = (trackSpan + MEETING_STILE_OVERLAP) / 2;
     const sashHeight = innerHeight - TRACK_BASE_HEIGHT * 2;
+    const interlockHeight = sashHeight - (TRACK_RIB_HEIGHT + INTERLOCK_RIB_CLEARANCE) * 2;
     const paneWidth = sashWidth - SASH_PROFILE * 2;
     const paneHeight = sashHeight - SASH_PROFILE * 2;
     const beadHorizontalSpan = paneWidth - SASH_BEAD_SIZE * 2;
@@ -901,7 +1031,7 @@ export class WindowPreview3dComponent {
     const heightGeoms = this.ensureHeightGeometries({
       heightM,
       innerHeight,
-      sashHeight,
+      interlockHeight,
       paneHeight,
       gasketVerticalSpan,
     });
@@ -920,7 +1050,6 @@ export class WindowPreview3dComponent {
       heightGeoms,
     );
     this.buildSlidingTracks(this.windowGroup, trackSpan, innerHeight, staticGeoms, widthGeoms);
-    this.buildMeetingStile(this.windowGroup, sashHeight, staticGeoms, heightGeoms);
 
     const sashGeometries: SashGeometries = {
       rail: widthGeoms.sashRail,
@@ -967,6 +1096,7 @@ export class WindowPreview3dComponent {
     lockKeeper.name = 'lock-keeper';
     lockKeeper.position.set(backStileX - 0.0105, 0, SASH_DEPTH / 2 + LOCK_KEEPER_DEPTH / 2);
     sashBack.add(lockKeeper);
+    this.buildMeetingStile(sashBack, sashOffsetX, interlockHeight, staticGeoms, heightGeoms);
 
     const sashFront = this.buildSlidingSash({
       name: 'sash-front',
@@ -982,7 +1112,12 @@ export class WindowPreview3dComponent {
     frontLock.position.set(-(sashWidth / 2 - SASH_PROFILE / 2), 0, SASH_DEPTH / 2);
     sashFront.add(frontLock);
 
+    this.closedSashOffsetX = sashOffsetX;
+    this.maxSashTravelM = Math.max(0, trackSpan - sashWidth - SASH_HANDLE_CLEARANCE);
+    this.sashBackGroup = sashBack;
+    this.sashFrontGroup = sashFront;
     this.windowGroup.add(sashBack, sashFront);
+    this.syncSashOpenState(this.frontSashOpen(), this.backSashOpen(), true);
   }
 
   private ensureStaticGeometries(): StaticGeometries {
@@ -1112,7 +1247,7 @@ export class WindowPreview3dComponent {
   private ensureHeightGeometries(options: {
     readonly heightM: number;
     readonly innerHeight: number;
-    readonly sashHeight: number;
+    readonly interlockHeight: number;
     readonly paneHeight: number;
     readonly gasketVerticalSpan: number;
   }): HeightGeometries {
@@ -1155,10 +1290,10 @@ export class WindowPreview3dComponent {
         new THREE.BoxGeometry(FRAME_INNER_LIP_SIZE, options.innerHeight, FRAME_INNER_LIP_DEPTH),
       ),
       meetingStile: this.trackGeometry(
-        new THREE.BoxGeometry(INTERLOCK_WIDTH, options.sashHeight, INTERLOCK_DEPTH),
+        new THREE.BoxGeometry(INTERLOCK_WIDTH, options.interlockHeight, INTERLOCK_DEPTH),
       ),
       meetingStileSeal: this.trackGeometry(
-        new THREE.BoxGeometry(INTERLOCK_SEAL_WIDTH, options.sashHeight, INTERLOCK_SEAL_DEPTH),
+        new THREE.BoxGeometry(INTERLOCK_SEAL_WIDTH, options.interlockHeight, INTERLOCK_SEAL_DEPTH),
       ),
       sashStile: this.trackGeometry(
         new THREE.BoxGeometry(SASH_PROFILE, options.paneHeight, SASH_DEPTH),
@@ -1511,7 +1646,8 @@ export class WindowPreview3dComponent {
 
   private buildMeetingStile(
     parent: THREE.Group,
-    sashHeight: number,
+    localX: number,
+    interlockHeight: number,
     staticGeoms: StaticGeometries,
     heightGeoms: HeightGeometries,
   ): void {
@@ -1519,21 +1655,22 @@ export class WindowPreview3dComponent {
       return;
     }
 
+    const localZ = TRACK_OFFSET_Z + INTERLOCK_WORLD_Z;
     const interlock = new THREE.Mesh(heightGeoms.meetingStile, this.mullionMaterial);
     interlock.name = 'meeting-stile';
-    interlock.position.set(0, 0, 0);
+    interlock.position.set(localX, 0, localZ);
     parent.add(interlock);
 
     const sealOffsetX = INTERLOCK_WIDTH / 2 + INTERLOCK_SEAL_WIDTH / 2;
-    const capOffsetY = sashHeight / 2 - INTERLOCK_CAP_HEIGHT / 2;
+    const capOffsetY = interlockHeight / 2 - INTERLOCK_CAP_HEIGHT / 2;
     parent.add(
       this.createInstancedTranslations(
         'meeting-stile-seal',
         heightGeoms.meetingStileSeal,
         this.sealMaterial,
         [
-          [-sealOffsetX, 0, 0],
-          [sealOffsetX, 0, 0],
+          [localX - sealOffsetX, 0, localZ],
+          [localX + sealOffsetX, 0, localZ],
         ],
       ),
       this.createInstancedTranslations(
@@ -1541,8 +1678,8 @@ export class WindowPreview3dComponent {
         staticGeoms.meetingStileCap,
         this.hardwareAccentMaterial,
         [
-          [0, capOffsetY, 0],
-          [0, -capOffsetY, 0],
+          [localX, capOffsetY, localZ],
+          [localX, -capOffsetY, localZ],
         ],
       ),
     );
@@ -1794,6 +1931,186 @@ export class WindowPreview3dComponent {
     this.requestRender();
   }
 
+  protected resetSashPositions(): void {
+    if (this.appliedFrontOpen === 0 && this.appliedBackOpen === 0 && this.frontSashOpen() === 0 && this.backSashOpen() === 0) {
+      return;
+    }
+
+    this.frontSashOpen.set(0);
+    this.backSashOpen.set(0);
+    if (this.syncSashOpenState(0, 0, false)) {
+      this.requestRender();
+    }
+  }
+
+  private clampUnit(value: number): number {
+    if (!Number.isFinite(value)) {
+      return 0;
+    }
+    return Math.min(1, Math.max(0, value));
+  }
+
+  private setInteractiveSashOpen(sash: 'front' | 'back', rawValue: number): void {
+    const candidate = this.clampUnit(rawValue);
+    if (sash === 'front') {
+      const clamped = Math.min(candidate, Math.max(0, 1 - this.appliedBackOpen));
+      if (Math.abs(clamped - this.appliedFrontOpen) <= 1e-6 && this.frontSashOpen() === clamped) {
+        return;
+      }
+      this.frontSashOpen.set(clamped);
+      if (this.syncSashOpenState(clamped, this.appliedBackOpen, false)) {
+        this.requestRender();
+      }
+      return;
+    }
+
+    const clamped = Math.min(candidate, Math.max(0, 1 - this.appliedFrontOpen));
+    if (Math.abs(clamped - this.appliedBackOpen) <= 1e-6 && this.backSashOpen() === clamped) {
+      return;
+    }
+    this.backSashOpen.set(clamped);
+    if (this.syncSashOpenState(this.appliedFrontOpen, clamped, false)) {
+      this.requestRender();
+    }
+  }
+
+  private syncSashOpenState(rawFront: number, rawBack: number, forceApply: boolean): boolean {
+    const candidateFront = this.clampUnit(rawFront);
+    const candidateBack = this.clampUnit(rawBack);
+    const frontChanged = Math.abs(candidateFront - this.appliedFrontOpen) > 1e-6;
+    const backChanged = Math.abs(candidateBack - this.appliedBackOpen) > 1e-6;
+
+    let nextFront = this.appliedFrontOpen;
+    let nextBack = this.appliedBackOpen;
+
+    if (frontChanged && !backChanged) {
+      nextFront = Math.min(candidateFront, Math.max(0, 1 - nextBack));
+    } else if (backChanged && !frontChanged) {
+      nextBack = Math.min(candidateBack, Math.max(0, 1 - nextFront));
+    } else {
+      nextFront = candidateFront;
+      nextBack = Math.min(candidateBack, Math.max(0, 1 - nextFront));
+    }
+
+    const changed =
+      forceApply ||
+      Math.abs(nextFront - this.appliedFrontOpen) > 1e-6 ||
+      Math.abs(nextBack - this.appliedBackOpen) > 1e-6;
+
+    this.appliedFrontOpen = nextFront;
+    this.appliedBackOpen = nextBack;
+
+    untracked(() => {
+      if (Math.abs(this.frontSashOpen() - nextFront) > 1e-6) {
+        this.frontSashOpen.set(nextFront);
+      }
+      if (Math.abs(this.backSashOpen() - nextBack) > 1e-6) {
+        this.backSashOpen.set(nextBack);
+      }
+    });
+
+    if (changed) {
+      this.applySashPositions();
+    }
+    return changed;
+  }
+
+  private applySashPositions(): void {
+    if (this.sashFrontGroup) {
+      this.sashFrontGroup.position.x =
+        this.closedSashOffsetX - this.appliedFrontOpen * this.maxSashTravelM;
+    }
+    if (this.sashBackGroup) {
+      this.sashBackGroup.position.x =
+        -this.closedSashOffsetX + this.appliedBackOpen * this.maxSashTravelM;
+    }
+    this.windowGroup?.updateMatrixWorld(true);
+  }
+
+  private computePointerNdc(event: PointerEvent): boolean {
+    if (!this.canvas) {
+      return false;
+    }
+
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return false;
+    }
+
+    this.pointerNdc.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    return true;
+  }
+
+  private raycastSashTarget(event: PointerEvent): { readonly sash: 'front' | 'back' } | null {
+    if (!this.camera || !this.sashFrontGroup || !this.sashBackGroup || !this.computePointerNdc(event)) {
+      return null;
+    }
+
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects([this.sashFrontGroup, this.sashBackGroup], true);
+    for (const hit of hits) {
+      let current: THREE.Object3D | null = hit.object;
+      while (current) {
+        if (current === this.sashFrontGroup) {
+          return { sash: 'front' };
+        }
+        if (current === this.sashBackGroup) {
+          return { sash: 'back' };
+        }
+        current = current.parent;
+      }
+    }
+    return null;
+  }
+
+  private intersectDragPlane(event: PointerEvent, planeZ: number): THREE.Vector3 | null {
+    if (!this.camera || !this.computePointerNdc(event)) {
+      return null;
+    }
+
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    if (Math.abs(this.raycaster.ray.direction.z) < 0.05) {
+      return null;
+    }
+
+    this.dragPlane.setComponents(0, 0, 1, -planeZ);
+    return this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPointScratch);
+  }
+
+  private cancelActiveSashDrag(): void {
+    const drag = this.activeSashDrag;
+    this.activeSashDrag = null;
+    if (drag && this.canvas) {
+      try {
+        if (this.canvas.hasPointerCapture?.(drag.pointerId)) {
+          this.canvas.releasePointerCapture(drag.pointerId);
+        }
+      } catch {
+        // Ignore release failures if pointer capture was already dropped.
+      }
+    }
+    if (this.controls && !untracked(this.unavailable)) {
+      this.controls.enabled = true;
+    }
+  }
+
+  private updateCanvasCursor(hovering: boolean, dragging: boolean): void {
+    if (!this.canvas) {
+      return;
+    }
+
+    if (dragging) {
+      this.canvas.style.cursor = 'grabbing';
+    } else if (hovering) {
+      this.canvas.style.cursor = 'ew-resize';
+    } else {
+      this.canvas.style.cursor = '';
+    }
+  }
+
   private updateCameraFraming(resetAngle: boolean): void {
     if (!this.camera || this.lastViewportWidth === 0 || this.lastViewportHeight === 0) {
       return;
@@ -2026,6 +2343,9 @@ export class WindowPreview3dComponent {
   }
 
   private clearWindowAssembly(): void {
+    this.cancelActiveSashDrag();
+    this.sashBackGroup = null;
+    this.sashFrontGroup = null;
     for (const instancedMesh of this.instancedMeshDisposables) {
       instancedMesh.dispose();
     }
@@ -2063,8 +2383,11 @@ export class WindowPreview3dComponent {
     this.lastViewportWidth = 0;
     this.lastViewportHeight = 0;
     this.lastDevicePixelRatio = 0;
+    this.closedSashOffsetX = 0;
+    this.maxSashTravelM = 0;
     this.isPageVisible = true;
     this.isInViewport = true;
+    this.cancelActiveSashDrag();
     this.stopAnimationLoop();
 
     if (typeof document !== 'undefined') {
@@ -2086,6 +2409,12 @@ export class WindowPreview3dComponent {
     if (this.canvas) {
       this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
       this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+      this.canvas.removeEventListener('pointerdown', this.handlePointerDown, true);
+      this.canvas.removeEventListener('pointermove', this.handlePointerMove, true);
+      this.canvas.removeEventListener('pointerup', this.handlePointerEnd, true);
+      this.canvas.removeEventListener('pointercancel', this.handlePointerEnd, true);
+      this.canvas.removeEventListener('lostpointercapture', this.handlePointerEnd);
+      this.canvas.style.cursor = '';
       this.canvas = null;
     }
 

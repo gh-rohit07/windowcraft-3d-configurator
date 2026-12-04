@@ -245,4 +245,66 @@ describe('App', () => {
       expect(heightInput.value).toBe(String(expectedHeight));
     },
   );
+
+  it('synchronizes sash sliders and reset button with 3D sash positions without affecting estimated price', async () => {
+    const fixture = await createAppFixture();
+    const el = fixture.nativeElement as HTMLElement;
+    const preview = fixture.debugElement.query(By.directive(WindowPreview3dComponent))
+      .componentInstance as WindowPreview3dComponent;
+    const previewState = get3dInternals(preview) as unknown as {
+      sashFrontGroup: THREE.Group;
+      sashBackGroup: THREE.Group;
+      closedSashOffsetX: number;
+      maxSashTravelM: number;
+    };
+
+    const frontSlider = el.querySelector<HTMLInputElement>('#frontSashOpen')!;
+    const backSlider = el.querySelector<HTMLInputElement>('#backSashOpen')!;
+    const resetButton = el.querySelector<HTMLButtonElement>('#resetSashes')!;
+
+    expect(resetButton.disabled).toBe(true);
+    expect(el.querySelector('.quote__number')?.textContent?.trim()).toBe('18000.00');
+
+    // Open front sash to 65%.
+    frontSlider.value = '65';
+    frontSlider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(preview.frontSashOpen()).toBeCloseTo(0.65, 5);
+    expect(resetButton.disabled).toBe(false);
+    expect(previewState.sashFrontGroup.position.x).toBeCloseTo(
+      previewState.closedSashOffsetX - 0.65 * previewState.maxSashTravelM,
+      5,
+    );
+    expect(el.querySelector('.quote__number')?.textContent?.trim()).toBe('18000.00');
+
+    // Trying to open rear sash past remaining 35% clamps cleanly to 35% without moving front sash.
+    backSlider.value = '60';
+    backSlider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(preview.frontSashOpen()).toBeCloseTo(0.65, 5);
+    expect(preview.backSashOpen()).toBeCloseTo(0.35, 5);
+    expect(backSlider.value).toBe('35');
+    expect(previewState.sashBackGroup.position.x).toBeCloseTo(
+      -previewState.closedSashOffsetX + 0.35 * previewState.maxSashTravelM,
+      5,
+    );
+    expect(el.querySelector('.quote__number')?.textContent?.trim()).toBe('18000.00');
+
+    // Reset button returns both sashes to 0%.
+    resetButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(preview.frontSashOpen()).toBe(0);
+    expect(preview.backSashOpen()).toBe(0);
+    expect(frontSlider.value).toBe('0');
+    expect(backSlider.value).toBe('0');
+    expect(resetButton.disabled).toBe(true);
+    expect(previewState.sashFrontGroup.position.x).toBeCloseTo(previewState.closedSashOffsetX, 5);
+    expect(previewState.sashBackGroup.position.x).toBeCloseTo(-previewState.closedSashOffsetX, 5);
+  });
 });
