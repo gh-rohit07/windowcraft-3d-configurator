@@ -2042,6 +2042,8 @@ describe('WindowPreview3dComponent', () => {
       const topRibs = group.getObjectByName('track-top-rib') as THREE.InstancedMesh;
       const backHandle = backSash.getObjectByName('sash-handle')!;
       const backGrip = backHandle.getObjectByName('handle-grip')!;
+      const backStandoffs = backHandle.getObjectByName('handle-standoff') as THREE.InstancedMesh;
+      const lockKeeper = backSash.getObjectByName('lock-keeper') as THREE.Mesh;
 
       const assertNoIntersectionsAndInBounds = () => {
         group.updateMatrixWorld(true);
@@ -2058,6 +2060,14 @@ describe('WindowPreview3dComponent', () => {
         const backGripBox = new THREE.Box3().setFromObject(backGrip);
         expect(backGripBox.intersectsBox(frontStileBox)).toBe(false);
         expect(backGripBox.intersectsBox(frontBox)).toBe(false);
+        for (const standoffBox of expandWorldBoxes(backStandoffs)) {
+          expect(standoffBox.intersectsBox(frontStileBox)).toBe(false);
+          expect(standoffBox.intersectsBox(frontBox)).toBe(false);
+        }
+
+        const keeperBox = new THREE.Box3().setFromObject(lockKeeper);
+        expect(keeperBox.intersectsBox(frontStileBox)).toBe(false);
+        expect(keeperBox.intersectsBox(frontBox)).toBe(false);
 
         const stileBox = new THREE.Box3().setFromObject(meetingStile);
         const sealBoxes = expandWorldBoxes(meetingSeals);
@@ -2258,6 +2268,193 @@ describe('WindowPreview3dComponent', () => {
     );
     expect(state.controls!.enabled).toBe(false);
     canvas.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 3 }));
+    expect(state.controls!.enabled).toBe(true);
+  });
+
+  it('drags rear sash using real un-mocked raycaster hit-testing, rejects non-primary buttons, isolates multi-pointer conflicts, handles lostpointercapture and drags smoothly near edge-on angles', async () => {
+    const raf = mockAnimationFrames();
+    const fixture = await setupComponent({ width: 1200, height: 1000 });
+    const state = getSceneState(fixture);
+    const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas')!;
+    const setCaptureSpy = vi.fn();
+    const releaseCaptureSpy = vi.fn();
+    const hasCaptureSpy = vi.fn(() => true);
+    Object.defineProperty(canvas, 'setPointerCapture', {
+      configurable: true,
+      value: setCaptureSpy,
+    });
+    Object.defineProperty(canvas, 'releasePointerCapture', {
+      configurable: true,
+      value: releaseCaptureSpy,
+    });
+    Object.defineProperty(canvas, 'hasPointerCapture', {
+      configurable: true,
+      value: hasCaptureSpy,
+    });
+    Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: 600 });
+    Object.defineProperty(canvas, 'clientHeight', { configurable: true, value: 320 });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 600,
+      height: 320,
+      right: 600,
+      bottom: 320,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const projectToClient = (worldPoint: THREE.Vector3) => {
+      state.camera!.updateMatrixWorld(true);
+      const projected = worldPoint.clone().project(state.camera!);
+      return {
+        clientX: ((projected.x + 1) * 0.5) * 600,
+        clientY: ((1 - projected.y) * 0.5) * 320,
+      };
+    };
+
+    // 1. Right-click over rear sash passes through to OrbitControls (must not start sash drag or disable controls).
+    const backPaneWorld = new THREE.Vector3();
+    state.sashBackGroup!.getObjectByName('glass-pane')!.getWorldPosition(backPaneWorld);
+    const backClient = projectToClient(backPaneWorld);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 10,
+        button: 2,
+        clientX: backClient.clientX,
+        clientY: backClient.clientY,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(true);
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        pointerId: 10,
+        clientX: backClient.clientX + 80,
+        clientY: backClient.clientY,
+      }),
+    );
+    raf.flushAll();
+    expect(fixture.componentInstance.backSashOpen()).toBe(0);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        pointerId: 10,
+        clientX: backClient.clientX + 80,
+        clientY: backClient.clientY,
+      }),
+    );
+    setCaptureSpy.mockClear();
+    releaseCaptureSpy.mockClear();
+
+    // 2. Left-press over rear sash using real raycaster (no spy/mock on raycaster) drags rear sash right (+X).
+    state.sashBackGroup!.getObjectByName('glass-pane')!.getWorldPosition(backPaneWorld);
+    const activeBackClient = projectToClient(backPaneWorld);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 11,
+        button: 0,
+        clientX: activeBackClient.clientX,
+        clientY: activeBackClient.clientY,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(false);
+    expect(setCaptureSpy).toHaveBeenCalledWith(11);
+
+    // 3. Second pointer pressed over front sash while pointer 11 is active must be ignored without stealing capture or drag state.
+    const frontPaneWorld = new THREE.Vector3();
+    state.sashFrontGroup!.getObjectByName('glass-pane')!.getWorldPosition(frontPaneWorld);
+    const frontClient = projectToClient(frontPaneWorld);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 12,
+        button: 0,
+        clientX: frontClient.clientX,
+        clientY: frontClient.clientY,
+      }),
+    );
+    expect(setCaptureSpy).toHaveBeenCalledTimes(1);
+    expect(releaseCaptureSpy).not.toHaveBeenCalled();
+    expect(state.controls!.enabled).toBe(false);
+
+    // Secondary pointer movement must not move either sash.
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 12,
+        clientX: frontClient.clientX - 120,
+        clientY: frontClient.clientY,
+      }),
+    );
+    raf.flushAll();
+    expect(fixture.componentInstance.frontSashOpen()).toBe(0);
+    expect(fixture.componentInstance.backSashOpen()).toBe(0);
+
+    // Primary pointer moves right (+X) -> rear sash opens cleanly.
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 11,
+        clientX: activeBackClient.clientX + 80,
+        clientY: activeBackClient.clientY,
+      }),
+    );
+    raf.flushAll();
+    const openedBack = fixture.componentInstance.backSashOpen();
+    expect(openedBack).toBeGreaterThan(0.1);
+    expect(fixture.componentInstance.frontSashOpen()).toBe(0);
+
+    // Secondary pointerup must not unlock or finish pointer 11's drag.
+    canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 12 }));
+    expect(state.controls!.enabled).toBe(false);
+
+    // lostpointercapture on active pointer 11 cleanly releases and re-enables OrbitControls.
+    canvas.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 11 }));
+    expect(state.controls!.enabled).toBe(true);
+    expect(releaseCaptureSpy).toHaveBeenCalledWith(11);
+
+    // 4. Near edge-on horizontal orbit (~88.5 deg, eye level): dragging front sash stays smooth without jump or freeze.
+    state.controls!.target.set(0, 0, 0);
+    state.camera!.position.set(2.05, 0.01, 0.055);
+    state.camera!.lookAt(0, 0, 0);
+    state.camera!.updateMatrixWorld(true);
+    state.controls!.update();
+    raf.flushAll();
+
+    fixture.componentRef.setInput('backSashOpen', 0);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    state.sashFrontGroup!.getObjectByName('glass-pane')!.getWorldPosition(frontPaneWorld);
+    const edgeFrontClient = projectToClient(frontPaneWorld);
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 13,
+        button: 0,
+        clientX: edgeFrontClient.clientX,
+        clientY: edgeFrontClient.clientY,
+      }),
+    );
+    expect(state.controls!.enabled).toBe(false);
+
+    // Drag along projected screen -X direction of the window track.
+    const leftRefWorld = frontPaneWorld.clone().add(new THREE.Vector3(-0.2, 0, 0));
+    const leftRefClient = projectToClient(leftRefWorld);
+    const stepDx = Math.sign(leftRefClient.clientX - edgeFrontClient.clientX) * 40;
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 13,
+        clientX: edgeFrontClient.clientX + (stepDx !== 0 ? stepDx : -40),
+        clientY: edgeFrontClient.clientY,
+      }),
+    );
+    raf.flushAll();
+
+    const edgeOpenedFront = fixture.componentInstance.frontSashOpen();
+    expect(Number.isFinite(edgeOpenedFront)).toBe(true);
+    expect(edgeOpenedFront).toBeGreaterThan(0);
+    expect(edgeOpenedFront).toBeLessThanOrEqual(1);
+
+    canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 13 }));
     expect(state.controls!.enabled).toBe(true);
   });
 

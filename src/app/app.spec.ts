@@ -263,9 +263,15 @@ describe('App', () => {
     const resetButton = el.querySelector<HTMLButtonElement>('#resetSashes')!;
 
     expect(resetButton.disabled).toBe(true);
+    expect(frontSlider.max).toBe('100');
+    expect(backSlider.max).toBe('100');
+    expect(frontSlider.getAttribute('aria-valuemax')).toBe('100');
+    expect(backSlider.getAttribute('aria-valuemax')).toBe('100');
+    expect(frontSlider.getAttribute('aria-valuenow')).toBe('0');
+    expect(backSlider.getAttribute('aria-valuenow')).toBe('0');
     expect(el.querySelector('.quote__number')?.textContent?.trim()).toBe('18000.00');
 
-    // Open front sash to 65%.
+    // Open front sash to 65%: rear native max and aria-valuemax both reflect remaining 35%.
     frontSlider.value = '65';
     frontSlider.dispatchEvent(new Event('input'));
     fixture.detectChanges();
@@ -273,6 +279,11 @@ describe('App', () => {
 
     expect(preview.frontSashOpen()).toBeCloseTo(0.65, 5);
     expect(resetButton.disabled).toBe(false);
+    expect(frontSlider.getAttribute('aria-valuenow')).toBe('65');
+    expect(frontSlider.max).toBe('100');
+    expect(frontSlider.getAttribute('aria-valuemax')).toBe('100');
+    expect(backSlider.max).toBe('35');
+    expect(backSlider.getAttribute('aria-valuemax')).toBe('35');
     expect(previewState.sashFrontGroup.position.x).toBeCloseTo(
       previewState.closedSashOffsetX - 0.65 * previewState.maxSashTravelM,
       5,
@@ -288,13 +299,43 @@ describe('App', () => {
     expect(preview.frontSashOpen()).toBeCloseTo(0.65, 5);
     expect(preview.backSashOpen()).toBeCloseTo(0.35, 5);
     expect(backSlider.value).toBe('35');
+    expect(backSlider.max).toBe('35');
+    expect(backSlider.getAttribute('aria-valuenow')).toBe('35');
+    expect(backSlider.getAttribute('aria-valuemax')).toBe('35');
+    expect(frontSlider.max).toBe('65');
+    expect(frontSlider.getAttribute('aria-valuemax')).toBe('65');
     expect(previewState.sashBackGroup.position.x).toBeCloseTo(
       -previewState.closedSashOffsetX + 0.35 * previewState.maxSashTravelM,
       5,
     );
     expect(el.querySelector('.quote__number')?.textContent?.trim()).toBe('18000.00');
 
-    // Reset button returns both sashes to 0%.
+    // Half-percent rounding edge case (0.505 + 0.495) never produces value > native max or ARIA divergence.
+    preview.backSashOpen.set(0);
+    preview.frontSashOpen.set(0.505);
+    preview.backSashOpen.set(0.495);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const frontMax = Number(frontSlider.max);
+    const backMax = Number(backSlider.max);
+    const frontVal = Number(frontSlider.value);
+    const backVal = Number(backSlider.value);
+    expect(frontSlider.max).toBe(frontSlider.getAttribute('aria-valuemax'));
+    expect(backSlider.max).toBe(backSlider.getAttribute('aria-valuemax'));
+    expect(frontVal + backVal).toBeLessThanOrEqual(100);
+    expect(frontVal).toBeLessThanOrEqual(frontMax);
+    expect(backVal).toBeLessThanOrEqual(backMax);
+
+    // Changing back slider above fractional limit keeps DOM value consistent with native max.
+    backSlider.value = String(backMax + 5);
+    backSlider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(Number(backSlider.value)).toBeLessThanOrEqual(Number(backSlider.max));
+    expect(backSlider.value).toBe(String(backSlider.getAttribute('aria-valuenow')));
+
+    // Reset button returns both sashes to 0% and restores native/ARIA max to 100.
     resetButton.click();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -303,6 +344,10 @@ describe('App', () => {
     expect(preview.backSashOpen()).toBe(0);
     expect(frontSlider.value).toBe('0');
     expect(backSlider.value).toBe('0');
+    expect(frontSlider.max).toBe('100');
+    expect(backSlider.max).toBe('100');
+    expect(frontSlider.getAttribute('aria-valuemax')).toBe('100');
+    expect(backSlider.getAttribute('aria-valuemax')).toBe('100');
     expect(resetButton.disabled).toBe(true);
     expect(previewState.sashFrontGroup.position.x).toBeCloseTo(previewState.closedSashOffsetX, 5);
     expect(previewState.sashBackGroup.position.x).toBeCloseTo(-previewState.closedSashOffsetX, 5);

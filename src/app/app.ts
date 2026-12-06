@@ -90,7 +90,15 @@ export class App {
   }
 
   get backSashPercent(): number {
-    return Math.round(this._backSashOpen() * 100);
+    return Math.min(100 - this.frontSashPercent, Math.round(this._backSashOpen() * 100));
+  }
+
+  get maxFrontSashPercent(): number {
+    return Math.max(0, 100 - this.backSashPercent);
+  }
+
+  get maxBackSashPercent(): number {
+    return Math.max(0, 100 - this.frontSashPercent);
   }
 
   get estimatedPrice(): number {
@@ -100,13 +108,13 @@ export class App {
   onFrontSashInput(target: HTMLInputElement): void {
     const clamped = this.clampSashOpen(Number(target.value) / 100, this._backSashOpen());
     this._frontSashOpen.set(clamped);
-    target.value = String(Math.round(clamped * 100));
+    target.value = String(this.frontSashPercent);
   }
 
   onBackSashInput(target: HTMLInputElement): void {
     const clamped = this.clampSashOpen(Number(target.value) / 100, this._frontSashOpen());
     this._backSashOpen.set(clamped);
-    target.value = String(Math.round(clamped * 100));
+    target.value = String(this.backSashPercent);
   }
 
   resetSashes(): void {

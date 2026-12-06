@@ -117,9 +117,13 @@
           class="field__range"
           type="range"
           min="0"
-          max="100"
+          [max]="maxFrontSashPercent"
           step="1"
           [value]="frontSashPercent"
+          [attr.aria-valuemin]="0"
+          [attr.aria-valuemax]="maxFrontSashPercent"
+          [attr.aria-valuenow]="frontSashPercent"
+          [attr.aria-valuetext]="frontSashPercent + '% of track (max ' + maxFrontSashPercent + '%)'"
           (input)="onFrontSashInput($any($event.target))"
           aria-describedby="sashes-hint"
         />
@@ -135,14 +139,19 @@
           class="field__range"
           type="range"
           min="0"
-          max="100"
+          [max]="maxBackSashPercent"
           step="1"
           [value]="backSashPercent"
+          [attr.aria-valuemin]="0"
+          [attr.aria-valuemax]="maxBackSashPercent"
+          [attr.aria-valuenow]="backSashPercent"
+          [attr.aria-valuetext]="backSashPercent + '% of track (max ' + maxBackSashPercent + '%)'"
           (input)="onBackSashInput($any($event.target))"
           aria-describedby="sashes-hint"
         />
         <p class="field__hint" id="sashes-hint">
-          Drag sashes in 3D or use sliders (combined travel up to 100%).
+          Drag sashes in 3D or use sliders (max: front {{ maxFrontSashPercent }}%, rear
+          {{ maxBackSashPercent }}%; combined up to 100%).
         </p>
       </div>
 

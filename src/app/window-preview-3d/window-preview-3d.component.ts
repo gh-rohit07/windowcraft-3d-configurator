@@ -499,13 +499,27 @@ export class WindowPreview3dComponent {
   private readonly pointerNdc = new THREE.Vector2();
   private readonly dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   private readonly dragPointScratch = new THREE.Vector3();
-  private activeSashDrag: {
-    readonly sash: 'front' | 'back';
-    readonly pointerId: number;
-    readonly startWorldX: number;
-    readonly startOpen: number;
-    readonly planeZ: number;
-  } | null = null;
+  private activeSashDrag:
+    | {
+        readonly mode: 'plane';
+        readonly sash: 'front' | 'back';
+        readonly pointerId: number;
+        readonly plane: THREE.Plane;
+        readonly startWorldX: number;
+        readonly startOpen: number;
+      }
+    | {
+        readonly mode: 'screen';
+        readonly sash: 'front' | 'back';
+        readonly pointerId: number;
+        readonly startClientX: number;
+        readonly startClientY: number;
+        readonly axisUnitX: number;
+        readonly axisUnitY: number;
+        readonly pxPerMetre: number;
+        readonly startOpen: number;
+      }
+    | null = null;
 
   /** Separate geometry vs persistent material tracking so dimension rebuilds never leak or dispose live materials. */
   private readonly geometryDisposables = new Set<THREE.BufferGeometry>();
@@ -598,6 +612,12 @@ export class WindowPreview3dComponent {
   };
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (this.activeSashDrag !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
     if (
       event.button !== 0 ||
       untracked(this.unavailable) ||
@@ -615,21 +635,12 @@ export class WindowPreview3dComponent {
       return;
     }
 
-    const sashGroup = hit.sash === 'front' ? this.sashFrontGroup : this.sashBackGroup;
-    const worldPos = new THREE.Vector3();
-    sashGroup.getWorldPosition(worldPos);
-    const startPoint = this.intersectDragPlane(event, worldPos.z);
-    if (!startPoint) {
+    const dragSession = this.createSashDragSession(event, hit);
+    if (!dragSession) {
       return;
     }
 
-    this.activeSashDrag = {
-      sash: hit.sash,
-      pointerId: event.pointerId,
-      startWorldX: startPoint.x,
-      startOpen: hit.sash === 'front' ? this.appliedFrontOpen : this.appliedBackOpen,
-      planeZ: worldPos.z,
-    };
+    this.activeSashDrag = dragSession;
     this.controls.enabled = false;
     event.preventDefault();
     event.stopPropagation();
@@ -645,20 +656,20 @@ export class WindowPreview3dComponent {
     const drag = this.activeSashDrag;
     if (drag) {
       if (event.pointerId !== drag.pointerId) {
+        event.stopPropagation();
         return;
       }
 
       event.stopPropagation();
-      const point = this.intersectDragPlane(event, drag.planeZ);
-      if (!point) {
-        return;
-      }
-
       if (this.maxSashTravelM <= 0) {
         return;
       }
 
-      const deltaX = point.x - drag.startWorldX;
+      const deltaX = this.computeDragDeltaX(event, drag);
+      if (deltaX === null) {
+        return;
+      }
+
       const rawOpen =
         drag.sash === 'front'
           ? drag.startOpen - deltaX / this.maxSashTravelM
@@ -667,16 +678,25 @@ export class WindowPreview3dComponent {
       return;
     }
 
+    if (event.buttons !== 0) {
+      this.updateCanvasCursor(false, false);
+      return;
+    }
+
     const hovered = this.raycastSashTarget(event) !== null;
     this.updateCanvasCursor(hovered, false);
   };
 
   private readonly handlePointerEnd = (event: PointerEvent): void => {
-    if (!this.activeSashDrag || event.pointerId !== this.activeSashDrag.pointerId) {
+    if (!this.activeSashDrag) {
       return;
     }
 
     event.stopPropagation();
+    if (event.pointerId !== this.activeSashDrag.pointerId) {
+      return;
+    }
+
     this.cancelActiveSashDrag();
     this.updateCanvasCursor(false, false);
   };
@@ -2044,7 +2064,9 @@ export class WindowPreview3dComponent {
     return true;
   }
 
-  private raycastSashTarget(event: PointerEvent): { readonly sash: 'front' | 'back' } | null {
+  private raycastSashTarget(
+    event: PointerEvent,
+  ): { readonly sash: 'front' | 'back'; readonly point: THREE.Vector3 } | null {
     if (!this.camera || !this.sashFrontGroup || !this.sashBackGroup || !this.computePointerNdc(event)) {
       return null;
     }
@@ -2055,10 +2077,10 @@ export class WindowPreview3dComponent {
       let current: THREE.Object3D | null = hit.object;
       while (current) {
         if (current === this.sashFrontGroup) {
-          return { sash: 'front' };
+          return { sash: 'front', point: hit.point.clone() };
         }
         if (current === this.sashBackGroup) {
-          return { sash: 'back' };
+          return { sash: 'back', point: hit.point.clone() };
         }
         current = current.parent;
       }
@@ -2066,18 +2088,95 @@ export class WindowPreview3dComponent {
     return null;
   }
 
-  private intersectDragPlane(event: PointerEvent, planeZ: number): THREE.Vector3 | null {
+  private createSashDragSession(
+    event: PointerEvent,
+    hit: { readonly sash: 'front' | 'back'; readonly point: THREE.Vector3 },
+  ): NonNullable<WindowPreview3dComponent['activeSashDrag']> | null {
+    if (!this.camera || !this.canvas || !this.computePointerNdc(event)) {
+      return null;
+    }
+
+    const startOpen = hit.sash === 'front' ? this.appliedFrontOpen : this.appliedBackOpen;
+    const toCamY = this.camera.position.y - hit.point.y;
+    const toCamZ = this.camera.position.z - hit.point.z;
+    const yzLen = Math.hypot(toCamY, toCamZ);
+    const planeNormal =
+      yzLen > 1e-6
+        ? new THREE.Vector3(0, toCamY / yzLen, toCamZ / yzLen)
+        : new THREE.Vector3(0, 0, 1);
+
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const planeDot = Math.abs(this.raycaster.ray.direction.dot(planeNormal));
+
+    if (planeDot >= 0.25) {
+      this.dragPlane.setFromNormalAndCoplanarPoint(planeNormal, hit.point);
+      const startPoint = this.intersectDragPlane(event, this.dragPlane);
+      if (startPoint) {
+        return {
+          mode: 'plane',
+          sash: hit.sash,
+          pointerId: event.pointerId,
+          plane: this.dragPlane,
+          startWorldX: startPoint.x,
+          startOpen,
+        };
+      }
+    }
+
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return null;
+    }
+
+    const axisStep = 0.05;
+    const p0Ndc = hit.point.clone().project(this.camera);
+    const p1Ndc = hit.point
+      .clone()
+      .add(new THREE.Vector3(axisStep, 0, 0))
+      .project(this.camera);
+    const dxPx = ((p1Ndc.x - p0Ndc.x) * rect.width) / 2;
+    const dyPx = (-(p1Ndc.y - p0Ndc.y) * rect.height) / 2;
+    const axisLenPx = Math.hypot(dxPx, dyPx);
+    const minStablePxPerMetre = Math.max(40, (rect.width * 0.15) / Math.max(0.3, this.currentWidthM));
+
+    return {
+      mode: 'screen',
+      sash: hit.sash,
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      axisUnitX: axisLenPx > 1e-4 ? dxPx / axisLenPx : 0,
+      axisUnitY: axisLenPx > 1e-4 ? dyPx / axisLenPx : 0,
+      pxPerMetre: Math.max(minStablePxPerMetre, axisLenPx / axisStep),
+      startOpen,
+    };
+  }
+
+  private computeDragDeltaX(
+    event: PointerEvent,
+    drag: NonNullable<WindowPreview3dComponent['activeSashDrag']>,
+  ): number | null {
+    if (drag.mode === 'plane') {
+      const point = this.intersectDragPlane(event, drag.plane);
+      return point ? point.x - drag.startWorldX : null;
+    }
+
+    const dxPx = event.clientX - drag.startClientX;
+    const dyPx = event.clientY - drag.startClientY;
+    return (dxPx * drag.axisUnitX + dyPx * drag.axisUnitY) / drag.pxPerMetre;
+  }
+
+  private intersectDragPlane(event: PointerEvent, plane: THREE.Plane): THREE.Vector3 | null {
     if (!this.camera || !this.computePointerNdc(event)) {
       return null;
     }
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    if (Math.abs(this.raycaster.ray.direction.z) < 0.05) {
+    if (Math.abs(this.raycaster.ray.direction.dot(plane.normal)) < 0.1) {
       return null;
     }
 
-    this.dragPlane.setComponents(0, 0, 1, -planeZ);
-    return this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPointScratch);
+    return this.raycaster.ray.intersectPlane(plane, this.dragPointScratch);
   }
 
   private cancelActiveSashDrag(): void {
