@@ -1,0 +1,80 @@
+❯ Building...
+✔ Building...
+Application bundle generation complete. [2.042 seconds] - 2026-12-04T07:38:30.852Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai2[39m
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR01 second pointer never takes ownership of an active sash drag
+[22m[39m[QA R01] owner kept=20 ownerFrontOpen=0.9122 mode=plane
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR03 normal, near-edge-on and extreme-edge-on drags stay finite and jump-free
+[22m[39m[QA R03 normal] mode=plane samples=[0.0674,0.1357,0.2049,0.2751,0.3462,0.4183,0.4914,0.5655,0.6406,0.7169]
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR03 normal, near-edge-on and extreme-edge-on drags stay finite and jump-free
+[22m[39m[QA R03 near-edge-on] mode=screen openingAfter10Steps=0.7782 samples=[0.0778,0.1556,0.2335,0.3113,0.3891,0.4669,0.5448,0.6226,0.7004,0.7782]
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR03b extreme edge-on drag stays finite and bounded
+[22m[39m[QA R03 extreme pre-state] appliedFront=0.0000 appliedBack=0.0000 client=297.84,160.01
+[QA R03 extreme session] {"mode":"screen","sash":"front","pointerId":22,"startClientX":297.8355662581772,"startClientY":160.00728926690712,"axisUnitX":-0.9991085134922174,"axisUnitY":0.04221585327068149,"pxPerMetre":75,"startOpen":0}
+[QA R03 extreme samples] [0,0,0,0,0,0,0,0]
+[QA R03 extreme-edge-on] mode=screen leftDragOpening=0.0000 samples=[0,0,0,0,0,0,0,0]
+[QA R03b right-drag] samples=[0.0267,0.0534,0.0801,0.1068,0.1335,0.1602,0.1869,0.2136]
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR04a front sash drags left, opens, carries hardware, leaves rear untouched
+[22m[39m[QA R04 front] open=0.7169 groupDelta=-0.3577
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR04b rear sash drags right, opens, carries hardware, leaves front untouched
+[22m[39m[QA R04 rear] open=0.6374 groupDelta=0.3181 handle=moved grip=moved
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR05 right and middle button never start a sash drag
+[22m[39m[QA R05] button=2 componentDrag=null orbitCaptureCalls=1
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR05 right and middle button never start a sash drag
+[22m[39m[QA R05] button=1 componentDrag=null orbitCaptureCalls=1
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR07 slider maxima track the coupled constraint (ARIA) and clamp over-range input
+[22m[39m[QA R07] ariaMax dynamic=pass nativeMax front=100 back=100 (static 100)
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 266[2mms[22m[39m
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR08a slider paths keep front + rear <= 100 % in both orders and at boundaries
+[22m[39m[QA R08a] 200 random inputs + boundaries invariant holds; final front=0.040 back=0.940
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR08b 3D drag clamps the rear sash to the remaining travel without moving the front
+[22m[39m[QA R08b] front=0.5283 backClamped=0.4717
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR09 sash movement and material changes never rebuild geometry; dimension change rebuilds once
+[22m[39m[QA R09] rebuild calls: movement=0 material=0 geometries=32 dimensionChange=1
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR10 OrbitControls orbit and zoom work after a sash drag without moving the sashes
+[22m[39m[QA R10] cameraMoved=2.0923 distance 2.0477->1.8105 sashesFrozen=true
+
+TypeError: Cannot read properties of undefined (reading 'x')
+    at OrbitControls.onPointerUp (file:///C:/Users/sovan/Downloads/Code/windowcraft-3d-configurator/node_modules/three/examples/jsm/controls/OrbitControls.js:1646:64)
+    at Proxy.callTheUserObjectsOperation (C:\Users\sovan\Downloads\Code\windowcraft-3d-configurator\node_modules\jsdom\lib\generated\idl\EventListener.js:26:30)
+    at innerInvokeEventListeners (C:\Users\sovan\Downloads\Code\windowcraft-3d-configurator\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:392:16)
+    at invokeEventListeners (C:\Users\sovan\Downloads\Code\windowcraft-3d-configurator\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:337:3)
+    at HTMLCanvasElementImpl._dispatch (C:\Users\sovan\Downloads\Code\windowcraft-3d-configurator\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:286:9)
+    at HTMLCanvasElementImpl.dispatchEvent (C:\Users\sovan\Downloads\Code\windowcraft-3d-configurator\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:142:17)
+    at HTMLCanvasElement.dispatchEvent (C:\Users\sovan\Downloads\Code\windowcraft-3d-configurator\node_modules\jsdom\lib\generated\idl\EventTarget.js:232:20)
+    at up (C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/p17.1-qa.spec.ts:261:12)
+    at C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/p17.1-qa.spec.ts:1030:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR11 out-of-order and extra pointer events stay inert without console errors
+[22m[39m[QA R11 realistic] console.error=0 windowError=0 front=0
+[QA R11 non-touch double-pointer artifact] errors=["Cannot read properties of undefined (reading 'x')"]
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR12 scene structure, fallback state and geometry budget are unchanged
+[22m[39m[QA R12] meshes=49 instanced=34 instances=119 triangles=6424 geometries=32 fallback=absent
+
+[90mstdout[2m | src/app/p17.1-qa.spec.ts[2m > [22m[2mP1.7.1 independent QA[2m > [22m[2mR11c rear hardware never intersects the front sash across opening combinations
+[22m[39m[QA R11c clearance] combos=0/0,0.25/0,0/0.25,0.5/0.5,0.75/0.25,1/0,0/1,0.33/0.33 violations=0
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/p17.1-qa.spec.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 327[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m64 tests[22m[2m)[22m[33m 537[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m94 passed[39m[22m[90m (94)[39m
+[2m   Start at [22m 13:08:31
+[2m   Duration [22m 1.86s[2m (environment 38%, tests 24%, transform 18%, setup 15%, import 3%)[22m
+

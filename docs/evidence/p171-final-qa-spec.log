@@ -1,0 +1,16 @@
+❯ Building...
+✔ Building...
+Application bundle generation complete. [5.374 seconds] - 2026-12-06T12:23:27.366Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai2[39m
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/p17.1-final-qa.tmp.spec.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 155[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 280[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m64 tests[22m[2m)[22m[33m 560[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m78 passed[39m[22m[90m (78)[39m
+[2m   Start at [22m 17:53:28
+[2m   Duration [22m 2.41s[2m (environment 51%, setup 18%, tests 17%, transform 9%, import 4%)[22m
+

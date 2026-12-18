@@ -1,0 +1,430 @@
+Environment variable "PORT" detected. Using port 0.
+❯ Building...
+✔ Building...
+Initial chunk files | Names         |  Raw size
+main.js             | main          | 121.86 kB | 
+styles.css          | styles        |  95 bytes | 
+
+                    | Initial total | 121.96 kB
+
+Application bundle generation complete. [1.621 seconds] - 2026-12-04T07:30:59.537Z
+
+Watch mode enabled. Watching for file changes...
+NOTE: Raw file sizes do not reflect development server per-request transformations.
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m57639[22m/[39m
+❯ Changes detected. Rebuilding...
+✔ Changes detected. Rebuilding...
+Application bundle generation failed. [3.050 seconds] - 2026-12-06T12:19:32.837Z
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:15:7:
+[37m      15 │ } from [32m'@angular/core'[37m;
+         ╵        [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:16:23:
+[37m      16 │ import * as THREE from [32m'three'[37m;
+         ╵                        [32m~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/controls/OrbitControls.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:17:30:
+[37m      17 │ ...t { OrbitControls } from [32m'three/addons/controls/OrbitControls.js'[37m;
+         ╵                             [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/environments/RoomEnvironment.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:18:32:
+[37m      18 │ ...Environment } from [32m'three/addons/environments/RoomEnvironment.js'[37m;
+         ╵                       [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'canvas' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:33:20:
+[37m      33 │     factory: () => ([32mcanvas[37m) => new THREE.WebGLRenderer({ canvas, a...
+         ╵                     [32m~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'renderer' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:41:20:
+[37m      41 │     factory: () => ([32mrenderer[37m) => {
+         ╵                     [32m~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:429:0:
+[37m      429 │ [32m@Component({[37m
+          ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:823:42:
+[37m      823 │         this.intersectionObserver.observe([32mthis.container[37m);
+          ╵                                           [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:827:34:
+[37m      827 │       this.resizeObserver.observe([32mthis.container[37m);
+          ╵                                   [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG1010: changeDetection must be a member of ChangeDetectionStrategy enum from @angular/core
+  Value could not be determined statically.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy.OnPush[37m,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  Unknown reference.
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy[37m.OnPush,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:1:34:
+[37m      1 │ import { Component, signal } from [32m'@angular/core'[37m;
+        ╵                                   [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:11:0:
+[37m      11 │ [32m@Component({[37m
+         ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG2012: Component imports must be standalone components, directives, pipes, or must be NgModules.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:14:12:
+[37m      14 │   imports: [[32mWindowPreview3dComponent[37m],
+         ╵             [32m~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+❯ Changes detected. Rebuilding...
+✔ Changes detected. Rebuilding...
+Application bundle generation failed. [1.224 seconds] - 2026-12-06T12:19:37.597Z
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:15:7:
+[37m      15 │ } from [32m'@angular/core'[37m;
+         ╵        [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:16:23:
+[37m      16 │ import * as THREE from [32m'three'[37m;
+         ╵                        [32m~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/controls/OrbitControls.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:17:30:
+[37m      17 │ ...t { OrbitControls } from [32m'three/addons/controls/OrbitControls.js'[37m;
+         ╵                             [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/environments/RoomEnvironment.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:18:32:
+[37m      18 │ ...Environment } from [32m'three/addons/environments/RoomEnvironment.js'[37m;
+         ╵                       [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'canvas' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:33:20:
+[37m      33 │     factory: () => ([32mcanvas[37m) => new THREE.WebGLRenderer({ canvas, a...
+         ╵                     [32m~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'renderer' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:41:20:
+[37m      41 │     factory: () => ([32mrenderer[37m) => {
+         ╵                     [32m~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:429:0:
+[37m      429 │ [32m@Component({[37m
+          ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:843:42:
+[37m      843 │         this.intersectionObserver.observe([32mthis.container[37m);
+          ╵                                           [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:847:34:
+[37m      847 │       this.resizeObserver.observe([32mthis.container[37m);
+          ╵                                   [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG1010: changeDetection must be a member of ChangeDetectionStrategy enum from @angular/core
+  Value could not be determined statically.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy.OnPush[37m,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  Unknown reference.
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy[37m.OnPush,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:1:34:
+[37m      1 │ import { Component, signal } from [32m'@angular/core'[37m;
+        ╵                                   [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:11:0:
+[37m      11 │ [32m@Component({[37m
+         ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG2012: Component imports must be standalone components, directives, pipes, or must be NgModules.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:14:12:
+[37m      14 │   imports: [[32mWindowPreview3dComponent[37m],
+         ╵             [32m~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+❯ Changes detected. Rebuilding...
+✔ Changes detected. Rebuilding...
+Application bundle generation failed. [1.408 seconds] - 2026-12-06T12:56:57.214Z
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:15:7:
+[37m      15 │ } from [32m'@angular/core'[37m;
+         ╵        [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:16:23:
+[37m      16 │ import * as THREE from [32m'three'[37m;
+         ╵                        [32m~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/controls/OrbitControls.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:17:30:
+[37m      17 │ ...t { OrbitControls } from [32m'three/addons/controls/OrbitControls.js'[37m;
+         ╵                             [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/environments/RoomEnvironment.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:18:32:
+[37m      18 │ ...Environment } from [32m'three/addons/environments/RoomEnvironment.js'[37m;
+         ╵                       [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'canvas' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:33:20:
+[37m      33 │     factory: () => ([32mcanvas[37m) => new THREE.WebGLRenderer({ canvas, a...
+         ╵                     [32m~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'renderer' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:41:20:
+[37m      41 │     factory: () => ([32mrenderer[37m) => {
+         ╵                     [32m~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:429:0:
+[37m      429 │ [32m@Component({[37m
+          ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:823:42:
+[37m      823 │         this.intersectionObserver.observe([32mthis.container[37m);
+          ╵                                           [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:827:34:
+[37m      827 │       this.resizeObserver.observe([32mthis.container[37m);
+          ╵                                   [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG1010: changeDetection must be a member of ChangeDetectionStrategy enum from @angular/core
+  Value could not be determined statically.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy.OnPush[37m,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  Unknown reference.
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy[37m.OnPush,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:1:34:
+[37m      1 │ import { Component, signal } from [32m'@angular/core'[37m;
+        ╵                                   [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:11:0:
+[37m      11 │ [32m@Component({[37m
+         ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG2012: Component imports must be standalone components, directives, pipes, or must be NgModules.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:14:12:
+[37m      14 │   imports: [[32mWindowPreview3dComponent[37m],
+         ╵             [32m~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+❯ Changes detected. Rebuilding...
+✔ Changes detected. Rebuilding...
+Application bundle generation failed. [0.970 seconds] - 2026-12-06T12:57:13.436Z
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:15:7:
+[37m      15 │ } from [32m'@angular/core'[37m;
+         ╵        [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:16:23:
+[37m      16 │ import * as THREE from [32m'three'[37m;
+         ╵                        [32m~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/controls/OrbitControls.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:17:30:
+[37m      17 │ ...t { OrbitControls } from [32m'three/addons/controls/OrbitControls.js'[37m;
+         ╵                             [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module 'three/addons/environments/RoomEnvironment.js' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:18:32:
+[37m      18 │ ...Environment } from [32m'three/addons/environments/RoomEnvironment.js'[37m;
+         ╵                       [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'canvas' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:33:20:
+[37m      33 │     factory: () => ([32mcanvas[37m) => new THREE.WebGLRenderer({ canvas, a...
+         ╵                     [32m~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS7006: Parameter 'renderer' implicitly has an 'any' type.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:41:20:
+[37m      41 │     factory: () => ([32mrenderer[37m) => {
+         ╵                     [32m~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:429:0:
+[37m      429 │ [32m@Component({[37m
+          ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:843:42:
+[37m      843 │         this.intersectionObserver.observe([32mthis.container[37m);
+          ╵                                           [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2345: Argument of type 'HTMLDivElement | null' is not assignable to parameter of type 'Element'.
+  Type 'null' is not assignable to type 'Element'.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:847:34:
+[37m      847 │       this.resizeObserver.observe([32mthis.container[37m);
+          ╵                                   [32m~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG1010: changeDetection must be a member of ChangeDetectionStrategy enum from @angular/core
+  Value could not be determined statically.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy.OnPush[37m,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+  Unknown reference.
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/window-preview-3d/window-preview-3d.component.ts:434:19:
+[37m      434 │   changeDetection: [32mChangeDetectionStrategy[37m.OnPush,
+          ╵                    [32m~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2307: Cannot find module '@angular/core' or its corresponding type declarations.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:1:34:
+[37m      1 │ import { Component, signal } from [32m'@angular/core'[37m;
+        ╵                                   [32m~~~~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mTS2354: This syntax requires an imported helper but module 'tslib' cannot be found.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:11:0:
+[37m      11 │ [32m@Component({[37m
+         ╵ [32m~~~~~~~~~~~~[0m
+
+
+[31mX [41;31m[[41;97mERROR[41;31m][0m [1mNG2012: Component imports must be standalone components, directives, pipes, or must be NgModules.[0m [1m[35m[plugin angular-compiler][0m
+
+    C:/Users/sovan/Downloads/Code/windowcraft-ai2/src/app/app.ts:14:12:
+[37m      14 │   imports: [[32mWindowPreview3dComponent[37m],
+         ╵             [32m~~~~~~~~~~~~~~~~~~~~~~~~[0m
+
+

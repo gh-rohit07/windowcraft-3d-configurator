@@ -1,0 +1,15 @@
+Environment variable "PORT" detected. Using port 0.
+❯ Building...
+✔ Building...
+Initial chunk files | Names         |  Raw size
+main.js             | main          | 118.23 kB | 
+styles.css          | styles        |  95 bytes | 
+
+                    | Initial total | 118.32 kB
+
+Application bundle generation complete. [1.854 seconds] - 2026-12-04T06:42:45.217Z
+
+Watch mode enabled. Watching for file changes...
+NOTE: Raw file sizes do not reflect development server per-request transformations.
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m53433[22m/[39m
+[2m12:12:46 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [optimizer] bundling dependencies...

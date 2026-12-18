@@ -1,0 +1,13 @@
+❯ Building...
+✔ Building...
+Initial chunk files | Names         |  Raw size
+main.js             | main          | 121.94 kB | 
+styles.css          | styles        |  95 bytes | 
+
+                    | Initial total | 122.03 kB
+
+Application bundle generation complete. [2.224 seconds] - 2026-12-06T12:25:24.450Z
+
+Watch mode enabled. Watching for file changes...
+NOTE: Raw file sizes do not reflect development server per-request transformations.
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m4310[22m/[39m

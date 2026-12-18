@@ -1,0 +1,55 @@
+❯ Building...
+✔ Building...
+Application bundle generation complete. [4.097 seconds] - 2026-12-06T12:22:10.786Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai2[39m
+
+ [31m❯[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/p17.1-final-qa.tmp.spec.ts [2m([22m[2m3 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[32m 155[2mms[22m[39m
+   [31m❯[39m P1.7.1 final QA - R07/R08 native max vs aria-valuemax [2m(3)[22m
+     [32m✓[39m R07/R08: front-first boundary matrix keeps native max, aria-valuemax and model in lockstep[32m 114[2mms[22m[39m
+[31m     [31m×[31m R08: rear-first order and over-max typing clamp without moving the other sash[39m[32m 22[2mms[22m[39m
+[31m     [31m×[31m R07: half-percent rounding cannot desynchronise native max from aria-valuemax[39m[32m 17[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 258[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m64 tests[22m[2m)[22m[33m 535[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[45m windowcraft-3d-configurator [49m[39m src/app/p17.1-final-qa.tmp.spec.ts[2m > [22mP1.7.1 final QA - R07/R08 native max vs aria-valuemax[2m > [22mR08: rear-first order and over-max typing clamp without moving the other sash
+[31m[1mAssertionError[22m: expected '80' to be '20' // Object.is equality[39m
+
+Expected: [32m"[7m2[27m0"[39m
+Received: [31m"[7m8[27m0"[39m
+
+[36m [2m❯[22m src/app/p17.1-final-qa.tmp.spec.ts:[2m174:24[22m[39m
+    [90m172|[39m
+    [90m173|[39m     [35mawait[39m [34msetSlider[39m(fixture[33m,[39m back[33m,[39m [34m100[39m)[33m;[39m
+    [90m174|[39m     [34mexpect[39m(back[33m.[39mvalue)[33m.[39m[34mtoBe[39m([32m'20'[39m)[33m;[39m
+    [90m   |[39m                        [31m^[39m
+    [90m175|[39m     [34mexpect[39m(front[33m.[39mvalue)[33m.[39m[34mtoBe[39m([32m'80'[39m)[33m;[39m
+    [90m176|[39m     [34mexpectSync[39m(front[33m,[39m back[33m,[39m [32m'front=80 overflow'[39m)[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[45m windowcraft-3d-configurator [49m[39m src/app/p17.1-final-qa.tmp.spec.ts[2m > [22mP1.7.1 final QA - R07/R08 native max vs aria-valuemax[2m > [22mR07: half-percent rounding cannot desynchronise native max from aria-valuemax
+[31m[1mAssertionError[22m: expected '49' to be '0' // Object.is equality[39m
+
+Expected: [32m"0"[39m
+Received: [31m"49"[39m
+
+[36m [2m❯[22m src/app/p17.1-final-qa.tmp.spec.ts:[2m210:22[22m[39m
+    [90m208|[39m     [34mexpectSync[39m(front[33m,[39m back[33m,[39m [32m'fractional 0.999/0'[39m)[33m;[39m
+    [90m209|[39m     [34mexpect[39m(front[33m.[39mmax)[33m.[39m[34mtoBe[39m([32m'100'[39m)[33m;[39m
+    [90m210|[39m     [34mexpect[39m(back[33m.[39mmax)[33m.[39m[34mtoBe[39m([32m'0'[39m)[33m;[39m
+    [90m   |[39m                      [31m^[39m
+    [90m211|[39m     [34mexpect[39m(back[33m.[39m[34mgetAttribute[39m([32m'aria-valuemax'[39m))[33m.[39m[34mtoBe[39m([32m'0'[39m)[33m;[39m
+    [90m212|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m76 passed[39m[22m[90m (78)[39m
+[2m   Start at [22m 17:52:12
+[2m   Duration [22m 2.48s[2m (environment 48%, setup 17%, transform 16%, tests 16%, import 3%)[22m
+

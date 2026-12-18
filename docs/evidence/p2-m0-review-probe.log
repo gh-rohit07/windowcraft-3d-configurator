@@ -1,0 +1,41 @@
+❯ Building...
+✔ Building...
+Application bundle generation complete. [5.745 seconds] - 2026-12-06T14:16:40.151Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai2[39m
+
+[90mstdout[2m | src/app/__review-probe.tmp.spec.ts[2m > [22m[2mREVIEW PROBE (temporary, not part of the suite)[2m > [22m[2mrecords slider ARIA attribute surface
+[22m[39mPROBE::sliders@0/0::{"front":{"aria-valuetext":"0% of track (max 100%)","aria-valuemin":"0","aria-valuemax":"100","aria-valuenow":"0","aria-describedby":"sashes-hint","aria-label":null,"inputmode":null,"max":"100","min":"0","step":"1","value":null,"role":null},"back":{"aria-valuetext":"0% of track (max 100%)","aria-valuemin":"0","aria-valuemax":"100","aria-valuenow":"0","aria-describedby":"sashes-hint","aria-label":null,"inputmode":null,"max":"100","min":"0","step":"1","value":null,"role":null}}
+
+[90mstdout[2m | src/app/__review-probe.tmp.spec.ts[2m > [22m[2mREVIEW PROBE (temporary, not part of the suite)[2m > [22m[2mrecords slider ARIA attribute surface
+[22m[39mPROBE::sliders@65/0::{"front":{"aria-valuetext":"65% of track (max 100%)","aria-valuemin":"0","aria-valuemax":"100","aria-valuenow":"65","aria-describedby":"sashes-hint","aria-label":null,"inputmode":null,"max":"100","min":"0","step":"1","value":null,"role":null},"back":{"aria-valuetext":"0% of track (max 35%)","aria-valuemin":"0","aria-valuemax":"35","aria-valuenow":"0","aria-describedby":"sashes-hint","aria-label":null,"inputmode":null,"max":"35","min":"0","step":"1","value":null,"role":null}}
+PROBE::field-values@65/0::{"front":"65%","back":"0%"}
+PROBE::sashes-hint::"Drag sashes in 3D or use sliders (max: front 100%, rear 35%; combined up to 100%)."
+
+[90mstdout[2m | src/app/__review-probe.tmp.spec.ts[2m > [22m[2mREVIEW PROBE (temporary, not part of the suite)[2m > [22m[2mrecords dimension input and select option surface
+[22m[39mPROBE::dimension-inputs::{"width":{"inputmode":"numeric","describedby":"width-hint","id":"width","min":"300","max":"4000","step":"10"},"height":{"inputmode":"numeric","describedby":"height-hint","id":"height","min":"300","max":"3000","step":"10"}}
+PROBE::select::frameColor::{"id":"frameColor","value":"Anthracite","selectedIndex":0,"options":[{"value":"Anthracite","text":"Anthracite"},{"value":"White","text":"White"},{"value":"Jet Black","text":"Jet Black"},{"value":"Aluminium Grey","text":"Aluminium Grey"},{"value":"Golden Oak","text":"Golden Oak"}],"labelledBy":"Frame colour"}
+PROBE::select::glassType::{"id":"glassType","value":"Double Glazing","selectedIndex":0,"options":[{"value":"Double Glazing","text":"Double Glazing"},{"value":"Triple Glazing","text":"Triple Glazing"},{"value":"Laminated Safety Glass","text":"Laminated Safety Glass"},{"value":"Tinted Solar Glass","text":"Tinted Solar Glass"}],"labelledBy":"Glass type"}
+PROBE::2d-preview::{"role":"img","ariaLabel":"Preview of a two-panel sliding window, 1200 by 1000 millimetres, Anthracite frame, Double Glazing.","caption":"Two-panel slider · 1200 × 1000 mm · Anthracite · Double Glazing"}
+PROBE::canvas::{"role":"img","ariaLabel":"3D preview of the window frame"}
+PROBE::quote-region::{"ariaLive":"polite","ariaAtomic":"true"}
+PROBE::reset::{"disabled":true,"hasDisabledAttr":true,"text":"Close sashes"}
+PROBE::all-inputs-have-label::[{"id":"width","hasFor":true},{"id":"height","hasFor":true},{"id":"frameColor","hasFor":true},{"id":"glassType","hasFor":true},{"id":"frontSashOpen","hasFor":true},{"id":"backSashOpen","hasFor":true}]
+
+[90mstdout[2m | src/app/__review-probe.tmp.spec.ts[2m > [22m[2mREVIEW PROBE (temporary, not part of the suite)[2m > [22m[2mrecords price values for representative dimension pairs
+[22m[39mPROBE::price-table::[{"width":1200,"height":1000,"product":1200000,"model":18000,"text":"18000.00","raw":18000},{"width":300,"height":300,"product":90000,"model":1350,"text":"1350.00","raw":1350},{"width":4000,"height":3000,"product":12000000,"model":180000,"text":"180000.00","raw":180000},{"width":4000,"height":1000,"product":4000000,"model":60000,"text":"60000.00","raw":60000},{"width":2400,"height":1500,"product":3600000,"model":54000,"text":"54000.00","raw":54000},{"width":1201,"height":999,"product":1199799,"model":17996.985,"text":"17996.99","raw":17996.985},{"width":301,"height":301,"product":90601,"model":1359.0149999999999,"text":"1359.01","raw":1359.0149999999999},{"width":333,"height":333,"product":110889,"model":1663.335,"text":"1663.34","raw":1663.335},{"width":999,"height":1001,"product":999999,"model":14999.984999999999,"text":"14999.98","raw":14999.984999999999},{"width":2000,"height":2000,"product":4000000,"model":60000,"text":"60000.00","raw":60000},{"width":1375,"height":1375,"product":1890625,"model":28359.375,"text":"28359.38","raw":28359.375},{"width":355,"height":355,"product":126025,"model":1890.375,"text":"1890.38","raw":1890.375}]
+
+[90mstdout[2m | src/app/__review-probe.tmp.spec.ts[2m > [22m[2mREVIEW PROBE (temporary, not part of the suite)[2m > [22m[2mrecords price values for representative dimension pairs
+[22m[39mPROBE::price-option-independence::{"baseline":"18000.00","observed":[{"frame":"Anthracite","price":"18000.00"},{"frame":"White","price":"18000.00"},{"frame":"Jet Black","price":"18000.00"},{"frame":"Aluminium Grey","price":"18000.00"},{"frame":"Golden Oak","price":"18000.00"},{"glass":"Double Glazing","price":"18000.00"},{"glass":"Triple Glazing","price":"18000.00"},{"glass":"Laminated Safety Glass","price":"18000.00"},{"glass":"Tinted Solar Glass","price":"18000.00"}]}
+PROBE::final-state::{"frame":"Golden Oak","glass":"Tinted Solar Glass"}
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/__review-probe.tmp.spec.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 190[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 271[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m64 tests[22m[2m)[22m[33m 581[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m78 passed[39m[22m[90m (78)[39m
+[2m   Start at [22m 19:46:41
+[2m   Duration [22m 2.60s[2m (environment 49%, setup 17%, tests 16%, transform 15%, import 2%)[22m
+

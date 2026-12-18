@@ -1,0 +1,110 @@
+❯ Building...
+✔ Building...
+Application bundle generation complete. [2.021 seconds] - 2026-12-04T06:50:16.505Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai2[39m
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2mmaps 0/1/50/99/100% to the documented travel formula and keeps the sash inside the opening
+[22m[39m[QA] travel=499.00mm closedOffset=260.00mm
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2mmaps 0/1/50/99/100% to the documented travel formula and keeps the sash inside the opening
+[22m[39m[QA] front=0% x=0.2600m sashX=[-0.0120, 0.5320]
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2mmaps 0/1/50/99/100% to the documented travel formula and keeps the sash inside the opening
+[22m[39m[QA] front=1% x=0.2550m sashX=[-0.0170, 0.5270]
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2mmaps 0/1/50/99/100% to the documented travel formula and keeps the sash inside the opening
+[22m[39m[QA] front=50% x=0.0105m sashX=[-0.2615, 0.2825]
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2mmaps 0/1/50/99/100% to the documented travel formula and keeps the sash inside the opening
+[22m[39m[QA] front=99% x=-0.2340m sashX=[-0.5060, 0.0380]
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2mmaps 0/1/50/99/100% to the documented travel formula and keeps the sash inside the opening
+[22m[39m[QA] front=100% x=-0.2390m sashX=[-0.5110, 0.0330]
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2menforces the combined 100% limit in both update orders without moving the other sash
+[22m[39m[QA] front 80 then back 80 => front=0.8 back=0.19999999999999996
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2menforces the combined 100% limit in both update orders without moving the other sash
+[22m[39m[QA] back 80 then front 80 => front=0.19999999999999996 back=0.8
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — sash movement boundaries[2m > [22m[2msurvives 120 rapid alternating updates and stays finite, clamped and geometry-stable
+[22m[39m[QA] after 120 updates front=0.0000 back=0.0000 geoms=32 rebuilds=0
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — dimensions[2m > [22m[2mbuilds and fully opens at minimum size
+[22m[39m[QA] 300x300 travel=49.0mm
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — dimensions[2m > [22m[2mbuilds and fully opens at typical size
+[22m[39m[QA] 1200x1000 travel=499.0mm
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — dimensions[2m > [22m[2mbuilds and fully opens at maximum size
+[22m[39m[QA] 4000x3000 travel=1899.0mm
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — dimensions[2m > [22m[2mpreserves the normalized opening and clearance when dimensions change while open
+[22m[39m[QA] 300x300 open=50% travel=49.0mm geoms=32
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — dimensions[2m > [22m[2mpreserves the normalized opening and clearance when dimensions change while open
+[22m[39m[QA] 2400x1500 open=50% travel=1099.0mm geoms=32
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — dimensions[2m > [22m[2mpreserves the normalized opening and clearance when dimensions change while open
+[22m[39m[QA] 4000x3000 open=50% travel=1899.0mm geoms=32
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mdrags the front sash and the rear sash in their expected directions
+[22m[39m[QA] front drag left 80px => open=86.4%
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mdrags the front sash and the rear sash in their expected directions
+[22m[39m[QA] rear drag right 80px => open=75.5%
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mignores pointer-down outside the sashes and shows a hover affordance only over a sash
+[22m[39m[QA] background pointerdown: no drag, controls enabled, hover cursor toggles correctly
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mkeeps tracking and clamps when the pointer leaves the canvas mid-drag
+[22m[39m[QA] drag to clientX=-400 (outside canvas) => open=100.0% (clamped)
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mrecovers from pointercancel and lostpointercapture without leaving controls locked
+[22m[39m[QA] pointercancel and lostpointercapture both restore OrbitControls and clear drag state
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mre-enables camera orbit after a sash drag and leaves the sash untouched by background input
+[22m[39m[QA] post-drag background gesture: open unchanged at 20.4%
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2mdoes not throw or corrupt state when the preview is resized mid-drag
+[22m[39m[QA] mid-drag resize: open 15.20% -> 15.20% (jump=no)
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — pointer interaction[2m > [22m[2msupports a second pointer without leaving the first drag stranded
+[22m[39m[QA] multi-touch: first pointer=20 after second pointerdown active=21
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mkeeps the meeting stile centred when closed and attached to the rear sash when open
+[22m[39m[QA] meeting stile closed centreX=0.00mm z=[-3.25, 2.75]mm
+[QA] stile depth gaps: rear=0.250mm front=0.750mm (rear stile z=[-25.50, -3.50] front stile z=[3.50, 25.50])
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mkeeps the meeting stile centred when closed and attached to the rear sash when open
+[22m[39m[QA] meeting stile at rear 100% centreX=499.0mm
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mmeasures handle clearance against the opposite sash at full opening
+[22m[39m[QA] front handle vs rear sash at 100%: xGap=-0.00mm sameDepth=false
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mkeeps both sashes inside the track opening vertically and the glass recessed in the sash
+[22m[39m[QA] track clearance: bottom=5.00mm top=5.00mm; glass z=[9.50, 19.50]mm sash z=[2.40, 48.40]mm
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mapplies frame and glass changes while a sash is open without rebuilding geometry
+[22m[39m[QA] frame/glass change with sash 60% open: materials updated, position and geometry cache unchanged
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 263[2mms[22m[39m
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mkeeps existing controls, quote and 2D preview working while sashes move (app level)
+[22m[39m[QA] app level: combined limit, reset and unchanged price verified
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mreports no console errors across a full interaction flow
+[22m[39m[QA] console.error calls during full flow: 0
+
+[90mstdout[2m | src/app/p17-qa-edge.spec.ts[2m > [22m[2mP1.7 QA — structural measurements[2m > [22m[2mpropagates a 3D-driven sash move back into the app sliders and quote
+[22m[39m[QA] 3D -> app propagation: app.frontSashOpen=0.42 slider=42
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/p17-qa-edge.spec.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 304[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m63 tests[22m[2m)[22m[33m 519[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m95 passed[39m[22m[90m (95)[39m
+[2m   Start at [22m 12:20:16
+[2m   Duration [22m 1.89s[2m (environment 40%, tests 24%, transform 17%, setup 16%, import 4%)[22m
+
