@@ -1,0 +1,7 @@
+﻿== git status --porcelain -uall ==
+?? docs/p17-independent-code-review.md
+?? docs/p2-m0-rev5-technical-preflight.md
+?? docs/p2-m0-technical-readiness.md
+?? docs/p2-m1-technical-design-proposal.md
+== git stash list ==
+stash@{0}: On feature/p17-qa-review: Freebuff P1.7.1 verified revision B backup

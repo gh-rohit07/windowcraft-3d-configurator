@@ -1,0 +1,6 @@
+﻿=== Standalone Fingerprint | exit=0 | wall_ms=24239.1 ===
+{"total":9996401,"mismatches":1690798,"down":1690798,"up":0,"fingerprint":"c257d4f8"}
+(node:27844) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/sovan/Downloads/Code/windowcraft-ai1/testing/pricing-grid.helper.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\sovan\Downloads\Code\windowcraft-ai1\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

@@ -1,0 +1,126 @@
+﻿=== G5 exit=0 ===
+=== G6 exit=0 ===
+Discovered test files:
+  src\app\app.spec.ts
+  src\app\characterisation\app.dom-strings.spec.ts
+  src\app\characterisation\app.pricing.spec.ts
+  src\app\characterisation\app.slider-characterisation.spec.ts
+  src\app\characterisation\window-preview-3d.clearance.spec.ts
+  src\app\characterisation\window-preview-3d.drag.spec.ts
+  src\app\characterisation\window-preview-3d.lifecycle.spec.ts
+  src\app\characterisation\window-preview-3d.option-sash.spec.ts
+  src\app\characterisation\window-preview-3d.pointer.spec.ts
+  src\app\characterisation\window-preview-3d.sash-sync.spec.ts
+  src\app\window-preview-3d\window-preview-3d.component.spec.ts
+=== Ordinary suite exit=1 wall_ms=69683.8 ===
+
+> windowcraft-3d-configurator@0.0.0 test
+> ng test --watch=false
+
+> Building...
+√ Building...
+Application bundle generation complete. [16.986 seconds] - 2026-12-13T15:24:55.167Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [31m❯[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.sash-sync.spec.ts [2m([22m[2m2 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 1559[2mms[22m[39m
+   [31m❯[39m WindowPreview3dComponent sash sync characterisation [2m(2)[22m
+     [33m[2m✓[22m[39m S-06 resolves simultaneous sum-violating inputs (1, 1) via the both-changed else branch[33m 1144[2mms[22m[39m
+[31m     [31m×[31m SASH-02 normalizes non-finite sash inputs to 0 and makes resetSashPositions at 0/0 a no-op[39m[33m 395[2mms[22m[39m
+ [31m❯[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.pointer.spec.ts [2m([22m[2m4 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 2052[2mms[22m[39m
+   [31m❯[39m WindowPreview3dComponent pointer guard characterisation [2m(4)[22m
+[31m     [31m×[31m PTR-04 rejects middle button pointerdown without starting a drag or capturing pointer[39m[33m 1204[2mms[22m[39m
+     [33m[2m✓[22m[39m PTR-05 lets right-click pointerdown pass through without preventDefault or stopPropagation[33m 304[2mms[22m[39m
+     [33m[2m✓[22m[39m PTR-08 ignores foreign lostpointercapture while an owner drag is active[33m 355[2mms[22m[39m
+     [32m✓[39m PTR-12 releases owner pointer capture exactly once and restores controls on pointercancel[32m 176[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.drag.spec.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 2023[2mms[22m[39m
+   [32m✓[39m WindowPreview3dComponent drag mode and clamp characterisation [2m(4)[22m
+     [33m[2m✓[22m[39m PTR-10 front-facing camera selects plane mode[33m 1313[2mms[22m[39m
+     [33m[2m✓[22m[39m PTR-10 near-edge-on camera selects screen mode[33m 323[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.option-sash.spec.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 2343[2mms[22m[39m
+   [32m✓[39m WindowPreview3dComponent option transitions with open sash [2m(7)[22m
+     [33m[2m✓[22m[39m OPT-02 frame colour transition to White updates in place without rebuild while sash is open[33m 1173[2mms[22m[39m
+     [33m[2m✓[22m[39m OPT-02 frame colour transition to Jet Black updates in place without rebuild while sash is open[33m 306[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.clearance.spec.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 2449[2mms[22m[39m
+   [32m✓[39m WindowPreview3dComponent opening-combination clearance sweep [2m(8)[22m
+     [33m[2m✓[22m[39m S-03 keeps sashes inside track bounds, clears hardware/meeting stile, and tracks position at 300 mm (0, 0)[33m 1166[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.lifecycle.spec.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 2802[2mms[22m[39m
+   [32m✓[39m WindowPreview3dComponent lifecycle and session characterisation [2m(9)[22m
+     [33m[2m✓[22m[39m U-13 runs mount, dimension/material/sash updates, drag, resize and destroy without console errors or warnings[33m 1423[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/app.slider-characterisation.spec.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 2916[2mms[22m[39m
+   [32m✓[39m App slider and App-to-3D interaction characterisation [2m(4)[22m
+     [33m[2m✓[22m[39m U-05.10 exposes dynamic aria-valuetext on front and rear sliders[33m 2009[2mms[22m[39m
+     [33m[2m✓[22m[39m U-05.11 scopes aria-valuemin to sliders and inputmode to numeric dimension inputs[33m 306[2mms[22m[39m
+     [33m[2m✓[22m[39m DIM-02 preserves sash openings, dynamic maxima and readouts across width edits and resets cleanly[33m 354[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/app.dom-strings.spec.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 3656[2mms[22m[39m
+   [32m✓[39m App DOM strings, options and dimension contract [2m(8)[22m
+     [33m[2m✓[22m[39m OPT-01 exposes ordered frame and glass dropdown options and binds change events[33m 2058[2mms[22m[39m
+     [33m[2m✓[22m[39m U-11 renders visible caption, hints, readouts and aria-describedby wiring[33m 356[2mms[22m[39m
+     [33m[2m✓[22m[39m U-12 verifies canvas role, live quote region, six label associations and fallback status[33m 380[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 4316[2mms[22m[39m
+   [32m✓[39m App [2m(11)[22m
+     [33m[2m✓[22m[39m should create the app[33m 1386[2mms[22m[39m
+     [33m[2m✓[22m[39m should render WindowCraft title and initial estimate[33m 778[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps 2D preview, 3D preview and estimate consistent for negative[33m 377[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/app.pricing.spec.ts [2m([22m[2m25 tests[22m[2m)[22m[33m 5496[2mms[22m[39m
+   [32m✓[39m App pricing characterisation [2m(25)[22m
+     [33m[2m✓[22m[39m PRC-01 keeps rendered price 18000.00 for Anthracite + Double Glazing at 1200x1000[33m 2011[2mms[22m[39m
+     [33m[2m✓[22m[39m PRC-01 keeps rendered price 18000.00 for Anthracite + Triple Glazing at 1200x1000[33m 309[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m64 tests[22m[2m)[22m[33m 6610[2mms[22m[39m
+   [32m✓[39m WindowPreview3dComponent [2m(64)[22m
+     [33m[2m✓[22m[39m shows WebGL fallback UI when renderer creation fails[33m 621[2mms[22m[39m
+     [33m[2m✓[22m[39m shows fallback UI and cleans up partially initialized resources when initialization throws after renderer creation[33m 541[2mms[22m[39m
+     [33m[2m✓[22m[39m builds complete sliding window assembly with instanced finishing/hardware, reduced triangles and preserved structure[33m 347[2mms[22m[39m
+System.Management.Automation.RemoteException
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+System.Management.Automation.RemoteException
+[41m[1m FAIL [22m[49m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.pointer.spec.ts[2m > [22mWindowPreview3dComponent pointer guard characterisation[2m > [22mPTR-04 rejects middle button pointerdown without starting a drag or capturing pointer
+[31m[1mAssertionError[22m: expected "vi.fn()" to not be called at all, but actually been called 1 times[90m
+System.Management.Automation.RemoteException
+Received:
+System.Management.Automation.RemoteException
+[1m  1st vi.fn() call:
+System.Management.Automation.RemoteException
+[22m    Array [
+      4,
+    ]
+[31m[90m
+System.Management.Automation.RemoteException
+Number of calls: [1m1[22m
+[31m[39m
+[36m [2m❯[22m src/app/characterisation/window-preview-3d.pointer.spec.ts:[2m40:48[22m[39m
+    [90m 38|[39m
+    [90m 39|[39m       [34mexpect[39m(state[33m.[39mactiveSashDrag)[33m.[39m[34mtoBeNull[39m()[33m;[39m
+    [90m 40|[39m       [34mexpect[39m(capture[33m.[39msetPointerCaptureSpy)[33m.[39mnot[33m.[39m[34mtoHaveBeenCalled[39m()[33m;[39m
+    [90m   |[39m                                                [31m^[39m
+    [90m 41|[39m       [34mexpect[39m(state[33m.[39mcontrols[33m![39m[33m.[39menabled)[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+    [90m 42|[39m     } [35mfinally[39m {
+System.Management.Automation.RemoteException
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+System.Management.Automation.RemoteException
+[41m[1m FAIL [22m[49m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.sash-sync.spec.ts[2m > [22mWindowPreview3dComponent sash sync characterisation[2m > [22mSASH-02 normalizes non-finite sash inputs to 0 and makes resetSashPositions at 0/0 a no-op
+[31m[1mAssertionError[22m: expected NaN to be +0 // Object.is equality[39m
+System.Management.Automation.RemoteException
+[32m- Expected[39m
+[31m+ Received[39m
+System.Management.Automation.RemoteException
+[32m- 0[39m
+[31m+ NaN[39m
+System.Management.Automation.RemoteException
+[36m [2m❯[22m src/app/characterisation/window-preview-3d.sash-sync.spec.ts:[2m62:21[22m[39m
+    [90m 60|[39m       [35mconst[39m front [33m=[39m fixture[33m.[39mcomponentInstance[33m.[39m[34mfrontSashOpen[39m()[33m;[39m
+    [90m 61|[39m       [35mconst[39m back [33m=[39m fixture[33m.[39mcomponentInstance[33m.[39m[34mbackSashOpen[39m()[33m;[39m
+    [90m 62|[39m       [34mexpect[39m(front)[33m.[39m[34mtoBe[39m([34m0[39m)[33m;[39m
+    [90m   |[39m                     [31m^[39m
+    [90m 63|[39m       [34mexpect[39m(back)[33m.[39m[34mtoBe[39m([34m0[39m)[33m;[39m
+    [90m 64|[39m       [34mexpect[39m(front [33m+[39m back)[33m.[39m[34mtoBeLessThanOrEqual[39m([34m1[39m)[33m;[39m
+System.Management.Automation.RemoteException
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+System.Management.Automation.RemoteException
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m9 passed[39m[22m[90m (11)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m144 passed[39m[22m[90m (146)[39m
+[2m   Start at [22m 20:54:57
+[2m   Duration [22m 38.14s[2m (environment 62%, setup 23%, tests 10%, transform 3%, import 1%, worker 1%)[22m
+

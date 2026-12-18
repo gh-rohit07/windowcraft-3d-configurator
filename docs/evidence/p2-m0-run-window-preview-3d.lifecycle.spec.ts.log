@@ -1,0 +1,17 @@
+﻿=== window-preview-3d.lifecycle.spec.ts | exit=0 | wall_ms=54789.4 ===
+> Building...
+√ Building...
+Application bundle generation complete. [15.428 seconds] - 2026-12-13T15:23:13.411Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.lifecycle.spec.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 944[2mms[22m[39m
+   [32m✓[39m WindowPreview3dComponent lifecycle and session characterisation [2m(9)[22m
+     [33m[2m✓[22m[39m U-13 runs mount, dimension/material/sash updates, drag, resize and destroy without console errors or warnings[33m 443[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m   Start at [22m 20:53:15
+[2m   Duration [22m 15.51s[2m (environment 64%, setup 23%, tests 7%, transform 4%, import 2%, worker 1%)[22m
+

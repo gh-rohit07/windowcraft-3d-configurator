@@ -1,0 +1,23 @@
+﻿=== G2 build exit=0 marker_hits=0 ===
+
+> windowcraft-3d-configurator@0.0.0 build
+> ng build
+
+> Building...
+√ Building...
+Initial chunk files | Names         |  Raw size | Estimated transfer size
+main-NOUXYQPV.js    | main          | 875.72 kB |               196.56 kB
+styles-5INURTSO.css | styles        |   0 bytes |                 0 bytes
+
+                    | Initial total | 875.72 kB |               196.56 kB
+
+Application bundle generation complete. [12.800 seconds] - 2026-12-13T15:12:14.282Z
+
+▲ [WARNING] bundle initial exceeded maximum budget. Budget 500.00 kB was not met by 375.72 kB with a total of 875.72 kB.
+System.Management.Automation.RemoteException
+System.Management.Automation.RemoteException
+▲ [WARNING] src/app/app.css exceeded maximum budget. Budget 4.00 kB was not met by 3.05 kB with a total of 7.05 kB.
+System.Management.Automation.RemoteException
+System.Management.Automation.RemoteException
+Output location: C:\Users\sovan\Downloads\Code\windowcraft-ai1\dist\windowcraft-3d-configurator
+

@@ -1,0 +1,20 @@
+﻿=== Baseline Run 3 | exit=0 | wall_ms=28839.7 ===
+
+> windowcraft-3d-configurator@0.0.0 test
+> ng test --watch=false
+
+> Building...
+√ Building...
+Application bundle generation complete. [15.158 seconds] - 2026-12-13T15:09:33.838Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/app.spec.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 258[2mms[22m[39m
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/window-preview-3d/window-preview-3d.component.spec.ts [2m([22m[2m64 tests[22m[2m)[22m[33m 529[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m75 passed[39m[22m[90m (75)[39m
+[2m   Start at [22m 20:39:34
+[2m   Duration [22m 2.85s[2m (environment 61%, setup 20%, tests 16%, import 2%, transform 1%, worker 1%)[22m
+

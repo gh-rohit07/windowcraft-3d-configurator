@@ -1,0 +1,17 @@
+﻿=== app.pricing.spec.ts | exit=0 | wall_ms=51685.9 ===
+> Building...
+√ Building...
+Application bundle generation complete. [13.512 seconds] - 2026-12-13T15:17:29.802Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/app.pricing.spec.ts [2m([22m[2m25 tests[22m[2m)[22m[33m 2483[2mms[22m[39m
+   [32m✓[39m App pricing characterisation [2m(25)[22m
+     [33m[2m✓[22m[39m PRC-01 keeps rendered price 18000.00 for Anthracite + Double Glazing at 1200x1000[33m 606[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m25 passed[39m[22m[90m (25)[39m
+[2m   Start at [22m 20:47:32
+[2m   Duration [22m 15.91s[2m (environment 55%, setup 22%, tests 17%, transform 4%, import 1%, worker 1%)[22m
+

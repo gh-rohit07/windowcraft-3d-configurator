@@ -1,0 +1,47 @@
+﻿=== window-preview-3d.pointer.spec.ts | exit=1 | wall_ms=8342.5 ===
+> Building...
+√ Building...
+Application bundle generation complete. [2.055 seconds] - 2026-12-13T15:20:15.574Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [31m❯[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.pointer.spec.ts [2m([22m[2m4 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 104[2mms[22m[39m
+   [31m❯[39m WindowPreview3dComponent pointer guard characterisation [2m(4)[22m
+[31m     [31m×[31m PTR-04 rejects middle button pointerdown without starting a drag or capturing pointer[39m[32m 69[2mms[22m[39m
+     [32m✓[39m PTR-05 lets right-click pointerdown pass through without preventDefault or stopPropagation[32m 12[2mms[22m[39m
+     [32m✓[39m PTR-08 ignores foreign lostpointercapture while an owner drag is active[32m 12[2mms[22m[39m
+     [32m✓[39m PTR-12 releases owner pointer capture exactly once and restores controls on pointercancel[32m 10[2mms[22m[39m
+System.Management.Automation.RemoteException
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+System.Management.Automation.RemoteException
+[41m[1m FAIL [22m[49m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.pointer.spec.ts[2m > [22mWindowPreview3dComponent pointer guard characterisation[2m > [22mPTR-04 rejects middle button pointerdown without starting a drag or capturing pointer
+[31m[1mAssertionError[22m: expected "vi.fn()" to not be called at all, but actually been called 1 times[90m
+System.Management.Automation.RemoteException
+Received:
+System.Management.Automation.RemoteException
+[1m  1st vi.fn() call:
+System.Management.Automation.RemoteException
+[22m    Array [
+      4,
+    ]
+[31m[90m
+System.Management.Automation.RemoteException
+Number of calls: [1m1[22m
+[31m[39m
+[36m [2m❯[22m src/app/characterisation/window-preview-3d.pointer.spec.ts:[2m40:48[22m[39m
+    [90m 38|[39m
+    [90m 39|[39m       [34mexpect[39m(state[33m.[39mactiveSashDrag)[33m.[39m[34mtoBeNull[39m()[33m;[39m
+    [90m 40|[39m       [34mexpect[39m(capture[33m.[39msetPointerCaptureSpy)[33m.[39mnot[33m.[39m[34mtoHaveBeenCalled[39m()[33m;[39m
+    [90m   |[39m                                                [31m^[39m
+    [90m 41|[39m       [34mexpect[39m(state[33m.[39mcontrols[33m![39m[33m.[39menabled)[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+    [90m 42|[39m     } [35mfinally[39m {
+System.Management.Automation.RemoteException
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+System.Management.Automation.RemoteException
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m3 passed[39m[22m[90m (4)[39m
+[2m   Start at [22m 20:50:15
+[2m   Duration [22m 2.45s[2m (environment 67%, setup 21%, tests 5%, transform 5%, import 2%, worker 1%)[22m
+

@@ -1,0 +1,15 @@
+﻿=== window-preview-3d.option-sash.spec.ts | exit=0 | wall_ms=8928.8 ===
+> Building...
+√ Building...
+Application bundle generation complete. [2.225 seconds] - 2026-12-13T15:21:05.363Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m src/app/characterisation/window-preview-3d.option-sash.spec.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 124[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+[2m   Start at [22m 20:51:05
+[2m   Duration [22m 2.58s[2m (environment 67%, setup 21%, tests 5%, transform 5%, import 2%, worker 1%)[22m
+

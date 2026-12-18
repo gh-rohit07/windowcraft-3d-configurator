@@ -1,0 +1,17 @@
+﻿=== Fingerprint Run 3 | exit=0 | wall_ms=25114.1 ===
+> Building...
+√ Building...
+Application bundle generation complete. [0.947 seconds] - 2026-12-13T15:15:04.407Z
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mC:/Users/sovan/Downloads/Code/windowcraft-ai1[39m
+
+ [32m✓[39m [30m[45m windowcraft-3d-configurator [49m[39m testing/pricing-fingerprint.spec.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 11899[2mms[22m[39m
+   [32m✓[39m pricing reference fingerprint [2m(3)[22m
+     [33m[2m✓[22m[39m FP-01 exhaustive reference grid[33m 11893[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m   Start at [22m 20:45:04
+[2m   Duration [22m 20.75s[2m (tests 58%, environment 24%, setup 17%, transform 1%)[22m
+
